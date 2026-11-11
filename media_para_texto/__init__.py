@@ -9,6 +9,7 @@ Organização por domínio (detalhes no README):
     cli/         -> interface de linha de comando;
     download     -> download de mídias por URL (yt-dlp);
     extracao/    -> descoberta, extração de áudio (FFmpeg) e inspeção (ffprobe);
+    gui/         -> interface gráfica (customtkinter), camada de visualização;
     transcricao/ -> motores STT plugáveis (faster-whisper, whisper.cpp);
     saida/       -> Markdown, SRT, blocos RAG e gravação de arquivos;
     legenda      -> queima de legendas no vídeo (FFmpeg/libass);
@@ -16,7 +17,12 @@ Organização por domínio (detalhes no README):
     pipeline     -> orquestração do fluxo completo.
 """
 
-from media_para_texto.download import ErroDownload, baixar_midia, versao_ytdlp
+from media_para_texto.download import (
+    ErroDownload,
+    baixar_midia,
+    baixar_midia_apenas_audio,
+    versao_ytdlp,
+)
 from media_para_texto.extracao import (
     descobrir_midias,
     extrair_audio,
@@ -48,6 +54,7 @@ __all__ = [
     "Segmento",
     "__versao__",
     "baixar_midia",
+    "baixar_midia_apenas_audio",
     "criar_motor",
     "descobrir_midias",
     "detectar_ambiente",

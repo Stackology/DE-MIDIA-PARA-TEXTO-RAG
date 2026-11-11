@@ -16,7 +16,9 @@ from media_para_texto.download import (
     VARIAVEL_COOKIES,
     ErroDownload,
     _montar_opcoes,
+    _montar_opcoes_apenas_audio,
     baixar_midia,
+    baixar_midia_apenas_audio,
     extrair_caminhos_baixados,
     versao_ytdlp,
 )
@@ -119,6 +121,69 @@ class TestBaixarMidia(unittest.TestCase):
             arquivo.write_text("x", encoding="utf-8")
             with self.assertRaises(ErroDownload) as contexto:
                 baixar_midia("https://exemplo.com/video", arquivo)
+        self.assertIn("inacessível", str(contexto.exception))
+
+
+class TestMontarOpcoesApenasAudio(unittest.TestCase):
+    """Verifica as opções do modo apenas áudio (MP3)."""
+
+    def setUp(self):
+        self._pasta = tempfile.TemporaryDirectory()
+        self.raiz = Path(self._pasta.name)
+        self._cookies_original = os.environ.pop(VARIAVEL_COOKIES, None)
+
+    def tearDown(self):
+        self._pasta.cleanup()
+        if self._cookies_original is not None:
+            os.environ[VARIAVEL_COOKIES] = self._cookies_original
+
+    def test_melhor_audio_e_conversao_para_mp3(self):
+        opcoes = _montar_opcoes_apenas_audio(self.raiz)
+        self.assertEqual(opcoes["format"], "ba/b")
+        self.assertNotIn("merge_output_format", opcoes)  # Sem vídeo: nada a unificar.
+        self.assertEqual(opcoes["postprocessors"][0]["preferredcodec"], "mp3")
+
+    def test_compartilha_nome_e_cookies_com_o_modo_video(self):
+        arquivo = self.raiz / "cookies.txt"
+        arquivo.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+        os.environ[VARIAVEL_COOKIES] = str(arquivo)
+        opcoes = _montar_opcoes_apenas_audio(self.raiz)
+        self.assertEqual(opcoes["cookiefile"], str(arquivo))
+        self.assertIn(str(self.raiz), opcoes["outtmpl"])
+
+
+class TestBaixarMidiaApenasAudio(unittest.TestCase):
+    """Verifica o tratamento de erros do modo apenas áudio (paridade com baixar_midia)."""
+
+    def setUp(self):
+        self._cookies_original = os.environ.pop(VARIAVEL_COOKIES, None)
+
+    def tearDown(self):
+        if self._cookies_original is not None:
+            os.environ[VARIAVEL_COOKIES] = self._cookies_original
+
+    def test_yt_dlp_ausente_gera_erro_claro(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            original = sys.modules.get("yt_dlp")
+            sys.modules["yt_dlp"] = None
+            try:
+                with self.assertRaises(ErroDownload) as contexto:
+                    baixar_midia_apenas_audio(
+                        "https://exemplo.com/video", Path(pasta_str)
+                    )
+            finally:
+                if original is not None:
+                    sys.modules["yt_dlp"] = original
+                else:
+                    sys.modules.pop("yt_dlp", None)
+        self.assertIn("pip install yt-dlp", str(contexto.exception))
+
+    def test_destino_inacessivel_gera_erro_claro(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            arquivo = Path(pasta_str) / "sou_um_arquivo"
+            arquivo.write_text("x", encoding="utf-8")
+            with self.assertRaises(ErroDownload) as contexto:
+                baixar_midia_apenas_audio("https://exemplo.com/video", arquivo)
         self.assertIn("inacessível", str(contexto.exception))
 
 

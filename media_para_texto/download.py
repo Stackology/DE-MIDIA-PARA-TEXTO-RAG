@@ -9,7 +9,11 @@ da URL, resolução dos caminhos pós-mescla). O módulo é autônomo e encapsul
     saída    -> caminhos (Path) dos arquivos gravados em disco;
     erros    -> ErroDownload, com mensagens claras e acionáveis.
 
-A escolha da pasta de destino é do orquestrador (CLI/pipeline): ele apenas
+Dois modos de download: mídia completa em vídeo (baixar_midia, o padrão da
+CLI) ou apenas a faixa de áudio convertida para MP3
+(baixar_midia_apenas_audio, usado pela GUI para downloads mais leves).
+
+A escolha da pasta de destino é do orquestrador (CLI/pipeline/GUI): ele apenas
 invoca baixar_midia() e recebe os caminhos de volta. O import da biblioteca é
 adiado para dentro das funções — o restante do programa funciona mesmo sem
 yt-dlp instalado (o diagnóstico reporta a ausência via versao_ytdlp()).
@@ -163,6 +167,91 @@ def baixar_midia(url: str, destino: Path) -> list[Path]:
     # Fora do try do download: falhas de configuração (ex.: cookies ausentes)
     # preservam a mensagem original, sem virar "Falha ao baixar".
     opcoes = _montar_opcoes(destino)
+
+    try:
+        with yt_dlp.YoutubeDL(opcoes) as downloader:
+            informacao = downloader.extract_info(url, download=True)
+    except Exception as exc:
+        raise ErroDownload(
+            f"Falha ao baixar '{truncar_texto(url, limite=120)}': "
+            f"{truncar_texto(str(exc), limite=400)}"
+        ) from exc
+
+    return extrair_caminhos_baixados(informacao, destino)
+
+
+def _montar_opcoes_apenas_audio(destino: Path) -> dict[str, Any]:
+    """
+    Monta as opções do yt-dlp para o download apenas de áudio (MP3).
+
+    Parte das opções comuns (nome do arquivo, cookies) e troca apenas o que é
+    específico do tipo de mídia, mantendo os dois modos coerentes entre si:
+        - format         -> melhor faixa de áudio disponível (sem vídeo);
+        - postprocessors -> extração/conversão para MP3 via FFmpeg.
+
+    Args:
+        destino (Path): Pasta de destino dos arquivos baixados.
+
+    Returns:
+        dict[str, Any]: Opções prontas para yt_dlp.YoutubeDL.
+
+    Raises:
+        ErroDownload: Se o arquivo de cookies configurado não existir.
+    """
+    opcoes = _montar_opcoes(destino)
+    opcoes["format"] = "ba/b"
+    opcoes.pop("merge_output_format", None)  # Sem vídeo: nada a unificar.
+    opcoes["postprocessors"] = [
+        {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "192",
+        }
+    ]
+    return opcoes
+
+
+def baixar_midia_apenas_audio(url: str, destino: Path) -> list[Path]:
+    """
+    Baixa apenas a faixa de áudio da mídia, convertida para MP3.
+
+    Mesmo contrato de baixar_midia — recebe a URL e o diretório de destino,
+    devolve os caminhos gravados, encapsulando toda a integração com o
+    yt-dlp — mudando apenas a seleção de formato: a melhor faixa de áudio é
+    baixada e convertida para MP3 (download bem mais leve, sem vídeo), o que
+    basta para a transcrição.
+
+    Args:
+        url (str): URL da mídia (YouTube, Instagram, etc.).
+        destino (Path): Diretório de destino (criado quando não existir; a
+            escolha da pasta cabe ao orquestrador).
+
+    Returns:
+        list[Path]: Caminhos dos arquivos MP3 baixados (um por mídia da URL).
+
+    Raises:
+        ErroDownload: Se o yt-dlp não estiver instalado, a pasta de destino
+            for inacessível, a URL for inválida ou o download falhar.
+    """
+    try:
+        import yt_dlp
+    except ImportError as exc:
+        raise ErroDownload(
+            "Biblioteca 'yt-dlp' não instalada. Instale com:\n"
+            "    pip install yt-dlp"
+        ) from exc
+
+    destino = destino.expanduser()
+    try:
+        destino.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ErroDownload(
+            f"Pasta de downloads inacessível: '{destino}' ({exc})"
+        ) from exc
+
+    # Fora do try do download: falhas de configuração (ex.: cookies ausentes)
+    # preservam a mensagem original, sem virar "Falha ao baixar".
+    opcoes = _montar_opcoes_apenas_audio(destino)
 
     try:
         with yt_dlp.YoutubeDL(opcoes) as downloader:

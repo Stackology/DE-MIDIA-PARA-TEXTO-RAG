@@ -17,4 +17,9 @@
 faster-whisper>=1.0.0
 # numpy: leitura das amostras de áudio WAV (mono 16 kHz) pelo motor faster-whisper.
 numpy>=1.24
+# customtkinter: interface gráfica moderna sobre o Tkinter (módulo gui/).
+#   Exige a biblioteca Tk do sistema (Manjaro/Arch: "sudo pacman -S tk";
+#   Ubuntu/Debian: "sudo apt install python3-tk"). Sem ela, a CLI e os
+#   testes continuam funcionando normalmente.
+customtkinter>=5.2.0
 yt-dlp>=2024.03.10

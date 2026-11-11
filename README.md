@@ -9,6 +9,7 @@ de tempo `[MM:SS]` e **legendas (.srt)** — com a opção de **queimar a legend
 no vídeo** (`--legendar`), gerando um MP4 legendado pronto para compartilhar.
 
 - 100% local: nenhuma API em nuvem, nenhum processamento externo, privacidade total.
+- **Interface gráfica** (`python main.py`, sem argumentos): janela moderna com download + transcrição em segundo plano, sem travar a tela.
 - Downloader integrado: `--url` baixa a mídia (yt-dlp) e processa em seguida.
 - Adapta-se ao hardware: GPU NVIDIA (CUDA) quando disponível, CPU otimizada quando não.
 - Idioma padrão `pt` (Português), forçável ou automático (`--idioma auto`).
@@ -22,12 +23,17 @@ no vídeo** (`--legendar`), gerando um MP4 legendado pronto para compartilhar.
 |---|---|---|
 | Python 3.10+ | Sim | Testado em Python 3.14 |
 | FFmpeg + ffprobe | Sim | `sudo apt install ffmpeg` (Linux) |
+| Biblioteca Tk do sistema | Só p/ GUI | Manjaro/Arch: `sudo pacman -S tk` · Debian/Ubuntu: `sudo apt install python3-tk` |
+| customtkinter | Só p/ GUI | `pip install customtkinter` (já incluso no requirements.txt) |
 | faster-whisper | Sim (motor primário) | `pip install faster-whisper` |
 | yt-dlp | Sim (download por URL) | `pip install yt-dlp` |
 | nvidia-cublas-cu12 | Só p/ GPU* | Ver seção [GPU NVIDIA](#gpu-nvidia-cuda) |
 | whisper.cpp | Opcional (motor alternativo) | Binário compilado + modelo GGML |
 
 \* Apenas em máquinas com GPU NVIDIA cujo sistema não tenha o CUDA Toolkit 12 instalado.
+
+> Sem a Tk instalada, `python main.py` (sem argumentos) avisa com a instrução
+> de instalação exata e encerra — a CLI continua 100% funcional.
 
 ## Instalação
 
@@ -47,6 +53,30 @@ pip install -r requirements-gpu.txt
 > (uma única vez) e mantém cache local; depois disso a execução é totalmente offline.
 
 ## Uso
+
+### Interface gráfica (GUI)
+
+```bash
+python main.py           # sem argumentos: abre a janela gráfica
+python main.py --gui     # flag explícita para a mesma janela
+```
+
+- **Barra superior**: menu sanduíche (☰) com o ambiente detectado (motor,
+  GPU/CPU, modelo, versões) e atalhos para as pastas do projeto; seletor do
+  tipo de download — **Vídeo Completo (MP4)** ou **Apenas Áudio (MP3)**.
+- **Barra de entradas**: URL da mídia, idioma (padrão `pt`, aceita `auto`) e o
+  botão **Processar Mídia**.
+- **Corpo em duas colunas**: *Transcrição Original* (o conteúdo dos `.md`
+  gerados) e *Tradução Direta* (painel reservado — a tradução ainda não faz
+  parte do pipeline local).
+- Downloads vão para `./temp_downloads`, transcrições para `./transcricoes`
+  (mesma convenção do `converter.sh`); um rodapé de status acompanha o
+  andamento (baixando → transcrevendo → concluído).
+- O processamento pesado roda em um **fio separado**: a janela permanece
+  responsiva durante download e transcrição (o botão desabilita enquanto
+  roda; fechar a janela no meio pergunta antes de abortar).
+
+### Linha de comando (CLI)
 
 ```bash
 # Diagnóstico de hardware (detecta GPU/CUDA, mostra o motor e modelo escolhidos)
@@ -96,6 +126,9 @@ python main.py --help
   de outros sites.
 - O vídeo é baixado em `./temp_downloads` (melhor vídeo+áudio, mesclado em
   MP4) e processado em seguida; o arquivo baixado **permanece** na pasta.
+- No modo **Apenas Áudio (MP3)** (GUI), só a melhor faixa de áudio é baixada e
+  convertida para MP3 — download muito mais leve, suficiente para transcrever
+  (`baixar_midia_apenas_audio` na fachada do pacote).
 - Playlists retornam vários arquivos, todos transcritos no mesmo lote.
 - Somente os WAVs intermediários são apagados após o processamento.
 - Se o site exigir login (ex.: vídeos privados/age-restricted), passe cookies
@@ -188,6 +221,10 @@ media_para_texto/
 │   ├── relatorios.py    # Mensagens do terminal (status por arquivo, resumo do lote)
 │   ├── codigos_saida.py # Códigos de saída (0/1/2/130 — contrato p/ scripts)
 │   └── principal.py     # Orquestração da CLI e ponto de entrada main()
+├── gui/             # Interface gráfica (customtkinter) — camada de visualização
+│   ├── despacho.py      # Regra de entrada: --gui/sem argumentos abre a GUI
+│   ├── trabalhador.py   # Ponte com o backend: pipeline em fio separado (callbacks)
+│   └── janela.py        # Widgets e layout (rascunho do projeto)
 ├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
 ├── extracao/        # Mídias no disco + FFmpeg/ffprobe
 │   ├── descoberta.py    # Varredura de pastas e validação de extensões
@@ -215,6 +252,9 @@ Onde estender (receita para futuras adições):
 
 - **Nova flag da CLI**: adicione em `cli/argumentos.py` (grupo temático) e
   consuma em `cli/principal.py`;
+- **Novo controle na GUI**: crie o widget em `gui/janela.py` e repasse-o por
+  parâmetro ao `gui/trabalhador.py` (que consome o backend — a GUI nunca
+  reimplementa pipeline);
 - **Novo formato de download** (formato/cookies/auth): `download.py`;
 - **Nova sonda de mídia** (resolução, codecs): `extracao/inspecao.py`;
 - **Novo motor STT**: implemente os contratos de `transcricao/base.py` e
@@ -240,7 +280,13 @@ Decisões técnicas relevantes:
   de `requested_downloads`, com resolução de playlists e múltiplos arquivos.
   Toda a integração com o yt-dlp vive isolada em `download.py` (inclusive a
   versão reportada pelo `--diagnostico`): `baixar_midia()` recebe apenas a URL
-  e a pasta de destino, e devolve os caminhos ao orquestrador.
+  e a pasta de destino, e devolve os caminhos ao orquestrador. O modo apenas
+  áudio (`baixar_midia_apenas_audio`) segue o mesmo contrato.
+- **GUI estritamente camada de visualização**: `gui/trabalhador.py` apenas
+  importa e consome as funções públicas do backend (nenhuma lógica duplicada,
+  nenhum módulo alterado); o pipeline roda em um **fio separado** e as
+  atualizações de tela voltam ao fio da interface via `after()` — o tkinter
+  não admite acesso concorrente aos widgets.
 - **Escapamento seguro no filtro `subtitles`**: o SRT é copiado para diretório
   temporário com nome fixo e o FFmpeg roda com esse diretório como cwd —
   caminhos com acentos, espaços ou `:` nunca quebram o comando.
@@ -283,12 +329,19 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-122 testes organizados espelhando os módulos (um arquivo
+155 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
 real gerado nos próprios testes), sonda de fluxo de vídeo, queima real de
 legendas (vídeo de teste gerado nos testes), opções e erros do downloader
-yt-dlp, parser SRT do whisper.cpp, regras da fábrica de motores, validações da
-CLI (flags, origens e mensagens de terminal) e o pipeline completo com motor
-simulado — que também valida o contrato de plugabilidade de novos motores.
+yt-dlp (inclusive o modo apenas áudio), parser SRT do whisper.cpp, regras da
+fábrica de motores, validações da CLI (flags, origens e mensagens de
+terminal) e o pipeline completo com motor simulado — que também valida o
+contrato de plugabilidade de novos motores.
+
+A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
+orquestração do trabalhador rodam em qualquer ambiente (com o backend
+dublado, sem janela e sem rede); os testes de janela exigem Tk + display e
+são **pulados automaticamente** quando indisponíveis (CI sem X11, Tk não
+instalado) — sem quebrar a suíte.

@@ -4,6 +4,40 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.1.0] — 2026-11-11
+
+### Adicionado
+
+- **Interface gráfica (GUI)** com customtkinter, no novo pacote `gui/`:
+  - `python main.py` sem argumentos (ou com `--gui`) abre a janela; qualquer
+    outro conjunto de argumentos segue para a CLI, inalterada;
+  - layout do rascunho do projeto: menu sanduíche (☰) com ambiente detectado
+    (motor, GPU/CPU, modelo, versões) e atalhos de pastas; seletor de tipo de
+    mídia; barra URL + idioma + "Processar Mídia"; corpo em duas colunas
+    ("Transcrição Original" e "Tradução Direta", painel reservado);
+  - **processamento em fio separado** (`gui/trabalhador.py`): a janela não
+    congela durante download/transcrição; atualizações de tela voltam ao
+    fio da interface via `after()` (o tkinter não é thread-safe); barra de
+    status, botão que desabilita durante a execução e confirmação ao fechar
+    com processamento em andamento;
+  - a GUI é estritamente camada de visualização: importa e consome as
+    funções públicas do backend, sem reimplementar nada.
+- **Download apenas áudio (MP3)**: `baixar_midia_apenas_audio(url, destino)`
+  no módulo `download.py` (mesmo contrato de `baixar_midia`) — usado pelo
+  seletor "Apenas Áudio (MP3)" da GUI; baixa só a melhor faixa de áudio e
+  converte para MP3 (via FFmpeg), download muito mais leve.
+- Dependência `customtkinter` (requirements.txt e pyproject.toml); sem a
+  biblioteca Tk do sistema, a GUI avisa com a instrução de instalação exata
+  e a CLI segue 100% funcional.
+- 31 novos testes (155 no total): despacho GUI/CLI, orquestração do
+  trabalhador com backend dublado (sem janela/rede), modo apenas áudio e
+  testes de janela que pulam automaticamente sem Tk/display.
+
+### Alterado
+
+- `main.py` e `media_para_texto/__main__.py` agora roteiam entre GUI e CLI
+  (regra isolada em `gui/despacho.py`, testada); `--versao` reporta 2.1.0.
+
 ## [2.0.0] — 2026-11-10
 
 ### Adicionado
