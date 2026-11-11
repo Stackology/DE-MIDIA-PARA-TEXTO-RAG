@@ -52,10 +52,17 @@ class MotorFalso(MotorTranscricao):
         self.chamadas_fechar = 0
         self.wavs_recebidos: list[Path] = []
 
-    def transcrever(self, caminho_wav: Path) -> ResultadoTranscricao:
+    def transcrever(
+        self,
+        caminho_wav: Path,
+        ao_progresso: object = None,
+    ) -> ResultadoTranscricao:
         self.wavs_recebidos.append(caminho_wav)
         if not caminho_wav.is_file():
             raise RuntimeError("WAV de entrada não existe")
+        if callable(ao_progresso):
+            ao_progresso(0.5)
+            ao_progresso(1.0)
         return ResultadoTranscricao(
             segmentos=self._segmentos,
             idioma=self._idioma,
@@ -170,6 +177,26 @@ class TestProcessarArquivo(unittest.TestCase):
         relatorio = processar_arquivo(falso_mp4, MotorFalso(), OpcoesSaida(destino=self.destino))
         self.assertEqual(relatorio.status, "erro")
         self.assertIn("Falha ao extrair", relatorio.erro)
+
+    def test_progresso_e_repassado_ao_motor(self):
+        # O pipeline sinaliza o início (0.0, após a extração) e repassa ao
+        # motor o callback que recebe as frações da transcrição.
+        fracoes: list[float] = []
+        relatorio = processar_arquivo(
+            self.wav,
+            MotorFalso(),
+            OpcoesSaida(destino=self.destino),
+            ao_progresso=fracoes.append,
+        )
+        self.assertEqual(relatorio.status, "ok")
+        self.assertEqual(fracoes, [0.0, 0.5, 1.0])
+
+    def test_sem_progresso_o_motor_e_chamado_como_antes(self):
+        # Compatibilidade: sem callback, a chamada antiga (só o WAV) é mantida.
+        motor = MotorFalso()
+        processar_arquivo(self.wav, motor, OpcoesSaida(destino=self.destino))
+        # O motor recebe o WAV temporário normalizado pela extração.
+        self.assertEqual([caminho.name for caminho in motor.wavs_recebidos], ["audio.wav"])
 
 
 @unittest.skipUnless(FFMPEG_DISPONIVEL, "FFmpeg não instalado no ambiente")

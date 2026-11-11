@@ -15,6 +15,7 @@ from pathlib import Path
 from media_para_texto.download import (
     VARIAVEL_COOKIES,
     ErroDownload,
+    _criar_hook_progresso,
     _montar_opcoes,
     _montar_opcoes_apenas_audio,
     baixar_midia,
@@ -44,6 +45,16 @@ class TestMontarOpcoes(unittest.TestCase):
         self.assertEqual(opcoes["format"], "bv*+ba/b")
         self.assertEqual(opcoes["merge_output_format"], "mp4")
         self.assertNotIn("cookiefile", opcoes)
+
+    def test_formato_de_video_configuravel(self):
+        opcoes = _montar_opcoes(self.raiz, "mkv")
+        self.assertEqual(opcoes["merge_output_format"], "mkv")
+        self.assertEqual(opcoes["format"], "bv*+ba/b")
+
+    def test_formato_de_video_invalido_gera_erro_claro(self):
+        with self.assertRaises(ErroDownload) as contexto:
+            _montar_opcoes(self.raiz, "avi")
+        self.assertIn("não suportado", str(contexto.exception))
 
     def test_cookies_configurados_sao_incluidos(self):
         arquivo = self.raiz / "cookies.txt"
@@ -142,6 +153,24 @@ class TestMontarOpcoesApenasAudio(unittest.TestCase):
         self.assertEqual(opcoes["format"], "ba/b")
         self.assertNotIn("merge_output_format", opcoes)  # Sem vídeo: nada a unificar.
         self.assertEqual(opcoes["postprocessors"][0]["preferredcodec"], "mp3")
+        self.assertEqual(opcoes["postprocessors"][0]["preferredquality"], "192")
+
+    def test_formato_wav_sem_taxa_de_bits(self):
+        opcoes = _montar_opcoes_apenas_audio(self.raiz, "wav")
+        postprocessador = opcoes["postprocessors"][0]
+        self.assertEqual(postprocessador["preferredcodec"], "wav")
+        # WAV é sem perda: taxa de bits fixa não se aplica.
+        self.assertNotIn("preferredquality", postprocessador)
+
+    def test_formato_flac_sem_taxa_de_bits(self):
+        opcoes = _montar_opcoes_apenas_audio(self.raiz, "flac")
+        self.assertEqual(opcoes["postprocessors"][0]["preferredcodec"], "flac")
+        self.assertNotIn("preferredquality", opcoes["postprocessors"][0])
+
+    def test_formato_de_audio_invalido_gera_erro_claro(self):
+        with self.assertRaises(ErroDownload) as contexto:
+            _montar_opcoes_apenas_audio(self.raiz, "aiff")
+        self.assertIn("não suportado", str(contexto.exception))
 
     def test_compartilha_nome_e_cookies_com_o_modo_video(self):
         arquivo = self.raiz / "cookies.txt"
@@ -245,6 +274,46 @@ class TestExtrairCaminhos(unittest.TestCase):
     def test_nenhum_arquivo_baixado(self):
         with self.assertRaises(ErroDownload):
             extrair_caminhos_baixados({"entries": [{}]}, self.raiz)
+
+
+class TestHookDeProgresso(unittest.TestCase):
+    """Verifica o hook de progresso repassado ao yt-dlp (sem rede)."""
+
+    def test_repassa_fracao_baixada(self):
+        fracoes: list[float] = []
+        hook = _criar_hook_progresso(fracoes.append)
+        hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100})
+        self.assertEqual(fracoes, [0.5])
+
+    def test_usa_total_estimado_quando_nao_ha_total(self):
+        fracoes: list[float] = []
+        hook = _criar_hook_progresso(fracoes.append)
+        hook(
+            {
+                "status": "downloading",
+                "downloaded_bytes": 25,
+                "total_bytes_estimate": 100,
+            }
+        )
+        self.assertEqual(fracoes, [0.25])
+
+    def test_ignora_status_final(self):
+        fracoes: list[float] = []
+        hook = _criar_hook_progresso(fracoes.append)
+        hook({"status": "finished", "downloaded_bytes": 100, "total_bytes": 100})
+        self.assertEqual(fracoes, [])
+
+    def test_sem_total_nao_reporta(self):
+        fracoes: list[float] = []
+        hook = _criar_hook_progresso(fracoes.append)
+        hook({"status": "downloading", "downloaded_bytes": 10})
+        self.assertEqual(fracoes, [])
+
+    def test_fracao_limitada_a_um(self):
+        fracoes: list[float] = []
+        hook = _criar_hook_progresso(fracoes.append)
+        hook({"status": "downloading", "downloaded_bytes": 150, "total_bytes": 100})
+        self.assertEqual(fracoes, [1.0])
 
 
 if __name__ == "__main__":

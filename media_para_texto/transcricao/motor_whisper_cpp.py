@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from media_para_texto.transcricao.base import (
@@ -228,12 +229,19 @@ class MotorWhisperCpp(MotorTranscricao):
         self.dispositivo = "cpu"
         self.tarefa = tarefa
 
-    def transcrever(self, caminho_wav: Path) -> ResultadoTranscricao:
+    def transcrever(
+        self,
+        caminho_wav: Path,
+        ao_progresso: Callable[[float], None] | None = None,
+    ) -> ResultadoTranscricao:
         """
         Executa o whisper.cpp sobre o WAV e interpreta o SRT gerado.
 
         Args:
             caminho_wav (Path): WAV mono 16 kHz gerado pela extração FFmpeg.
+            ao_progresso (Callable[[float], None] | None): Aceito por contrato,
+                mas ignorado: o binário do whisper.cpp não reporta progresso
+                incremental (a saída só existe ao final do processo).
 
         Returns:
             ResultadoTranscricao: Segmentos cronológicos, idioma detectado e duração.

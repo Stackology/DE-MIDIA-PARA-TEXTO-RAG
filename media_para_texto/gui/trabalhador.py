@@ -22,6 +22,7 @@ from media_para_texto.download import (
     baixar_midia,
     baixar_midia_apenas_audio,
 )
+from media_para_texto.gui.formatos import TIPO_AUDIO, FormatoMidia
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, processar_arquivo
 from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
@@ -29,6 +30,13 @@ from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
 # Pasta padrão de saída da GUI (mesma convenção do fluxo entrada/transcricoes
 # do converter.sh); downloads seguem para a pasta da CLI (temp_downloads).
 PASTA_TRANSCRICOES = Path("transcricoes")
+
+# Faixas da barra de progresso (fração de 0 a 1 por etapa do pipeline):
+# download até 35%, carga do motor até 40%, transcrição até 95% e o restante
+# para leitura/gravação dos .md.
+FIM_DOWNLOAD = 0.35
+FIM_MOTOR = 0.40
+FIM_TRANSCRICAO = 0.95
 
 
 class ErroEntradaInvalida(ValueError):
@@ -74,28 +82,34 @@ class ExecucaoPipeline:
 
     Orquestração equivalente à da CLI (detectar ambiente -> criar motor ->
     processar cada mídia -> fechar motor), porém dirigida por callbacks:
-    ao_progresso recebe mensagens de andamento, ao_concluir o texto das
-    transcrições e seus caminhos, ao_falhar a mensagem de erro. Os três são
-    chamados a partir do fio de trabalho — a janela é responsável por
-    marshalar as atualizações de volta ao fio da interface.
+    ao_progresso recebe mensagens de andamento, ao_avanco a fração concluída
+    (0 a 1) com a etapa corrente, ao_concluir o texto das transcrições e seus
+    caminhos, ao_falhar a mensagem de erro. Os callbacks são chamados a partir
+    do fio de trabalho — a janela é responsável por marshalar as atualizações
+    de volta ao fio da interface.
     """
 
     def __init__(
         self,
         url: str,
         idioma: str | None,
-        so_audio: bool,
+        formato: FormatoMidia,
         ao_progresso: Callable[[str], None],
         ao_concluir: Callable[[str, list[Path]], None],
         ao_falhar: Callable[[str], None],
+        ao_avanco: Callable[[float, str], None] | None = None,
     ) -> None:
         self._url = url
         self._idioma = idioma
-        self._so_audio = so_audio
+        self._formato = formato
         self._ao_progresso = ao_progresso
         self._ao_concluir = ao_concluir
         self._ao_falhar = ao_falhar
+        self._ao_avanco = ao_avanco
         self._fio: threading.Thread | None = None
+        # Última fração de download repassada (evita inundar a interface com
+        # as dezenas de hooks por segundo do yt-dlp).
+        self._ultima_fracao_download = 0.0
 
     @property
     def em_execucao(self) -> bool:
@@ -155,29 +169,67 @@ class ExecucaoPipeline:
                 transcrições, caminhos dos .md, mensagens de erro por mídia —
                 vazia quando todas são processadas ou puladas por já existirem).
         """
-        self._ao_progresso("Baixando mídia...")
-        baixadora = baixar_midia_apenas_audio if self._so_audio else baixar_midia
-        midias = baixadora(self._url, PASTA_DOWNLOADS)
-        self._ao_progresso(f"{len(midias)} mídia(s) baixada(s) em '{PASTA_DOWNLOADS}'.")
+        mensagem_download = "Baixando mídia..."
+        self._ao_progresso(mensagem_download)
+        self._informar_avanco(0.0, mensagem_download)
+
+        # O formato escolhido na GUI decide a função de download e o formato
+        # final do arquivo (o áudio/vídeo baixado é o que será transcrito).
+        if self._formato.tipo == TIPO_AUDIO:
+            midias = baixar_midia_apenas_audio(
+                self._url,
+                PASTA_DOWNLOADS,
+                formato_audio=self._formato.extensao,
+                ao_progresso=self._ao_baixar,
+            )
+        else:
+            midias = baixar_midia(
+                self._url,
+                PASTA_DOWNLOADS,
+                formato_video=self._formato.extensao,
+                ao_progresso=self._ao_baixar,
+            )
+        mensagem_baixado = f"{len(midias)} mídia(s) baixada(s) em '{PASTA_DOWNLOADS}'."
+        self._ao_progresso(mensagem_baixado)
+        self._informar_avanco(FIM_DOWNLOAD, mensagem_baixado)
 
         # A detecção consulta o driver da GPU e o CTranslate2, e o carregamento
         # do modelo move GBs de pesos: tudo fora do fio da interface.
         self._ao_progresso("Detectando hardware e carregando o motor de transcrição...")
+        self._informar_avanco(FIM_DOWNLOAD, "Carregando o motor de transcrição...")
         ambiente = detectar_ambiente()
         motor = criar_motor(OpcoesMotor(idioma=self._idioma), ambiente)
+        self._informar_avanco(FIM_MOTOR, "Transcrevendo...")
 
         opcoes = OpcoesSaida(destino=PASTA_TRANSCRICOES)
         reservados: set[Path] = set()
         textos: list[str] = []
         caminhos: list[Path] = []
         erros: list[str] = []
+        total = len(midias)
+        faixa_por_midia = (FIM_TRANSCRICAO - FIM_MOTOR) / max(total, 1)
         try:
             for indice, midia in enumerate(midias, start=1):
-                self._ao_progresso(
-                    f"Transcrevendo ({indice}/{len(midias)}): {midia.name}"
-                )
+                mensagem = f"Transcrevendo ({indice}/{total}): {midia.name}"
+                self._ao_progresso(mensagem)
+                inicio_faixa = FIM_MOTOR + (indice - 1) * faixa_por_midia
+                self._informar_avanco(inicio_faixa, mensagem)
+
+                def progresso_da_midia(
+                    fracao: float,
+                    _mensagem: str = mensagem,
+                    _inicio: float = inicio_faixa,
+                    _faixa: float = faixa_por_midia,
+                ) -> None:
+                    """Mapeia a fração da mídia para a faixa da transcrição."""
+                    self._informar_avanco(_inicio + fracao * _faixa, _mensagem)
+
                 relatorio = processar_arquivo(
-                    midia, motor, opcoes, caminhos_reservados=reservados
+                    midia,
+                    motor,
+                    opcoes,
+                    caminhos_reservados=reservados,
+                    ao_progresso=progresso_da_midia,
                 )
                 if relatorio.status == "erro" or relatorio.caminho_md is None:
                     erros.append(
@@ -189,4 +241,30 @@ class ExecucaoPipeline:
         finally:
             motor.fechar()
 
+        self._informar_avanco(1.0, "Concluído.")
         return "\n\n---\n\n".join(textos), caminhos, erros
+
+    def _ao_baixar(self, fracao: float) -> None:
+        """
+        Converte a fração baixada pelo yt-dlp para a faixa do download.
+
+        Args:
+            fracao (float): Fração do arquivo corrente já baixada (0 a 1).
+        """
+        if fracao - self._ultima_fracao_download < 0.01 and fracao < 1.0:
+            return  # Variação imperceptível: não vale atualizar a tela.
+        self._ultima_fracao_download = fracao
+        self._informar_avanco(
+            FIM_DOWNLOAD * min(max(fracao, 0.0), 1.0), "Baixando mídia..."
+        )
+
+    def _informar_avanco(self, fracao: float, mensagem: str) -> None:
+        """
+        Reporta a fração concluída à interface (quando há callback).
+
+        Args:
+            fracao (float): Fração concluída (0 a 1; recortada ao intervalo).
+            mensagem (str): Etapa corrente (ex.: "Transcrevendo (1/1): a.mp3").
+        """
+        if self._ao_avanco is not None:
+            self._ao_avanco(min(max(fracao, 0.0), 1.0), mensagem)

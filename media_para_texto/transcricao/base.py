@@ -8,6 +8,7 @@ faster-whisper por whisper.cpp (ou qualquer motor futuro) sem alterar o pipeline
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -98,12 +99,19 @@ class MotorTranscricao(ABC):
     tarefa: str = "transcrever"
 
     @abstractmethod
-    def transcrever(self, caminho_wav: Path) -> ResultadoTranscricao:
+    def transcrever(
+        self,
+        caminho_wav: Path,
+        ao_progresso: Callable[[float], None] | None = None,
+    ) -> ResultadoTranscricao:
         """
         Transcreve um arquivo WAV mono 16 kHz em segmentos com timestamps.
 
         Args:
             caminho_wav (Path): Caminho do WAV normalizado gerado pela extração.
+            ao_progresso (Callable[[float], None] | None): Callback opcional de
+                progresso (fração de 0 a 1 conforme o áudio é consumido). Motores
+                que não reportam progresso incremental simplesmente o ignoram.
 
         Returns:
             ResultadoTranscricao: Segmentos, idioma detectado e duração do áudio.

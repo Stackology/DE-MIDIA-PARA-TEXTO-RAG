@@ -16,6 +16,7 @@ from unittest import mock
 
 from media_para_texto.download import ErroDownload
 from media_para_texto.gui import trabalhador
+from media_para_texto.gui.formatos import FORMATO_PADRAO, FormatoMidia, formato_por_rotulo
 from media_para_texto.gui.trabalhador import (
     ErroEntradaInvalida,
     ExecucaoPipeline,
@@ -23,6 +24,11 @@ from media_para_texto.gui.trabalhador import (
     validar_idioma,
 )
 from media_para_texto.pipeline import RelatorioProcessamento
+
+# Formatos usados nos casos (resolvidos pelo mesmo mapa da GUI).
+FORMATO_MP3 = formato_por_rotulo("Apenas Áudio (MP3)")
+FORMATO_WAV = formato_por_rotulo("Apenas Áudio (WAV)")
+FORMATO_MKV = formato_por_rotulo("Vídeo Completo (MKV)")
 
 
 class TestValidarIdioma(unittest.TestCase):
@@ -58,7 +64,7 @@ class _MotorFalso:
     def __init__(self) -> None:
         self.fechado = False
 
-    def transcrever(self, caminho_wav: Path) -> object:
+    def transcrever(self, caminho_wav: Path, ao_progresso: object = None) -> object:
         raise AssertionError("não deve transcrever: processar_arquivo é dublado")
 
     def fechar(self) -> None:
@@ -79,6 +85,7 @@ class TestExecucaoPipeline(unittest.TestCase):
         self.md.write_text("# Transcrição\n\n[00:00] Conteúdo.", encoding="utf-8")
 
         self.progressos: list[str] = []
+        self.avancos: list[tuple[float, str]] = []
         self.conclusoes: list[tuple[str, list[Path]]] = []
         self.falhas: list[str] = []
 
@@ -89,7 +96,7 @@ class TestExecucaoPipeline(unittest.TestCase):
         self,
         midias: list[Path],
         relatorios: list[RelatorioProcessamento],
-        so_audio: bool = False,
+        formato: FormatoMidia = FORMATO_PADRAO,
     ) -> types.SimpleNamespace:
         """
         Executa o pipeline com o backend dublado e devolve os dublês.
@@ -98,7 +105,7 @@ class TestExecucaoPipeline(unittest.TestCase):
             midias (list[Path]): Caminhos que o download "baixa".
             relatorios (list[RelatorioProcessamento]): Relatórios que
                 processar_arquivo devolve, na ordem das mídias.
-            so_audio (bool): Modo "Apenas Áudio (MP3)" do seletor da GUI.
+            formato (FormatoMidia): Opção do seletor de tipo de mídia da GUI.
 
         Returns:
             types.SimpleNamespace: Dublês (motor, fabrica, processar,
@@ -107,13 +114,17 @@ class TestExecucaoPipeline(unittest.TestCase):
         execucao = ExecucaoPipeline(
             url="https://exemplo.com/video",
             idioma="pt",
-            so_audio=so_audio,
+            formato=formato,
             ao_progresso=self.progressos.append,
             ao_concluir=lambda texto, caminhos: self.conclusoes.append(
                 (texto, caminhos)
             ),
             ao_falhar=self.falhas.append,
+            ao_avanco=lambda fracao, mensagem: self.avancos.append(
+                (fracao, mensagem)
+            ),
         )
+        so_audio = formato.tipo == "audio"
         motor = _MotorFalso()
         with mock.patch.object(
             trabalhador,
@@ -149,34 +160,115 @@ class TestExecucaoPipeline(unittest.TestCase):
         self.assertEqual(
             self.conclusoes, [(self.md.read_text(encoding="utf-8"), [self.md])]
         )
-        # O download usa a pasta da CLI (temp_downloads).
+        # O download usa a pasta da CLI (temp_downloads) e o formato padrão.
         dubles.baixar_video.assert_called_once_with(
-            "https://exemplo.com/video", trabalhador.PASTA_DOWNLOADS
+            "https://exemplo.com/video",
+            trabalhador.PASTA_DOWNLOADS,
+            formato_video="mp4",
+            ao_progresso=mock.ANY,
         )
         dubles.baixar_audio.assert_not_called()
-        # processar_arquivo recebe (midia, motor, opcoes com destino, reservados).
-        argumentos, _nomeados = dubles.processar.call_args
+        # processar_arquivo recebe (midia, motor, opcoes com destino, reservados)
+        # e o callback de progresso da transcrição.
+        argumentos, nomeados = dubles.processar.call_args
         self.assertEqual(argumentos[0], self.midia)
         self.assertIs(argumentos[1], dubles.motor)
         self.assertEqual(argumentos[2].destino, PASTA_TRANSCRICOES)
+        self.assertTrue(callable(nomeados["ao_progresso"]))
         # O motor é fechado ao final (libera VRAM/memória).
         self.assertTrue(dubles.motor.fechado)
         # O progresso informa download e transcrição.
         self.assertTrue(self.progressos[0].startswith("Baixando mídia"))
         self.assertTrue(any(self.midia.name in p for p in self.progressos))
 
+    def test_formato_video_escolhido_e_repassado_ao_download(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia], [relatorio], formato=FORMATO_MKV
+        )
+        dubles.baixar_video.assert_called_once_with(
+            "https://exemplo.com/video",
+            trabalhador.PASTA_DOWNLOADS,
+            formato_video="mkv",
+            ao_progresso=mock.ANY,
+        )
+        dubles.baixar_audio.assert_not_called()
+
     def test_seletor_apenas_audio_usa_baixadora_de_audio(self):
         relatorio = RelatorioProcessamento(
             origem=self.midia, status="ok", caminho_md=self.md
         )
-        dubles = self._executar_com_dubles([self.midia], [relatorio], so_audio=True)
+        dubles = self._executar_com_dubles(
+            [self.midia], [relatorio], formato=FORMATO_MP3
+        )
 
         dubles.baixar_audio.assert_called_once_with(
-            "https://exemplo.com/video", trabalhador.PASTA_DOWNLOADS
+            "https://exemplo.com/video",
+            trabalhador.PASTA_DOWNLOADS,
+            formato_audio="mp3",
+            ao_progresso=mock.ANY,
         )
         dubles.baixar_video.assert_not_called()
         self.assertEqual(len(self.conclusoes), 1)
         self.assertEqual(self.falhas, [])
+
+    def test_seletor_wav_baixa_no_formato_wav(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia], [relatorio], formato=FORMATO_WAV
+        )
+        dubles.baixar_audio.assert_called_once_with(
+            "https://exemplo.com/video",
+            trabalhador.PASTA_DOWNLOADS,
+            formato_audio="wav",
+            ao_progresso=mock.ANY,
+        )
+
+    def test_progresso_avanca_por_etapa_e_termina_em_um(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md
+        )
+        self._executar_com_dubles([self.midia], [relatorio])
+
+        fracoes = [fracao for fracao, _ in self.avancos]
+        self.assertTrue(fracoes)
+        self.assertEqual(fracoes[0], 0.0)
+        self.assertEqual(fracoes[-1], 1.0)
+        self.assertEqual(fracoes, sorted(fracoes))  # Nunca retrocede.
+        self.assertTrue(all(0.0 <= fracao <= 1.0 for fracao in fracoes))
+        self.assertTrue(any("Baixando" in m for _, m in self.avancos))
+        self.assertTrue(any(self.midia.name in m for _, m in self.avancos))
+
+    def test_progresso_de_download_e_mapeado_para_a_faixa_inicial(self):
+        execucao = ExecucaoPipeline(
+            url="https://exemplo.com/video",
+            idioma="pt",
+            formato=FORMATO_PADRAO,
+            ao_progresso=self.progressos.append,
+            ao_concluir=lambda texto, caminhos: None,
+            ao_falhar=self.falhas.append,
+            ao_avanco=lambda fracao, mensagem: self.avancos.append(
+                (fracao, mensagem)
+            ),
+        )
+        execucao._ao_baixar(0.02)
+        execucao._ao_baixar(0.021)  # Variação imperceptível: ignorada.
+        execucao._ao_baixar(0.5)
+        execucao._ao_baixar(1.0)
+
+        fracoes = [fracao for fracao, _ in self.avancos]
+        self.assertEqual(
+            fracoes,
+            [
+                trabalhador.FIM_DOWNLOAD * 0.02,
+                trabalhador.FIM_DOWNLOAD * 0.5,
+                trabalhador.FIM_DOWNLOAD,
+            ],
+        )
 
     def test_erro_de_download_notifica_falha(self):
         with mock.patch.object(
@@ -219,7 +311,7 @@ class TestExecucaoPipeline(unittest.TestCase):
         ExecucaoPipeline(
             url="https://exemplo.com/video",
             idioma="pt",
-            so_audio=False,
+            formato=FORMATO_PADRAO,
             ao_progresso=self.progressos.append,
             ao_concluir=lambda texto, caminhos: self.conclusoes.append(
                 (texto, caminhos)
@@ -237,7 +329,7 @@ class TestFioSegundoPlano(unittest.TestCase):
         return ExecucaoPipeline(
             url="https://exemplo.com/video",
             idioma=None,
-            so_audio=False,
+            formato=FORMATO_PADRAO,
             ao_progresso=eventos.append,
             ao_concluir=lambda texto, caminhos: eventos.append("concluiu"),
             ao_falhar=lambda mensagem: eventos.append("falhou"),

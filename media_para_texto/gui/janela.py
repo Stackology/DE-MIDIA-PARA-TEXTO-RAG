@@ -3,13 +3,15 @@ Janela principal da interface gráfica (customtkinter).
 
 Layout conforme o rascunho do projeto:
     - barra superior: botão de menu sanduíche (configurações avançadas) à
-      esquerda e seletor do tipo de mídia a baixar (vídeo completo ou apenas
-      áudio) à direita;
-    - barra de entradas: URL da mídia, idioma (padrão "pt") e o botão de ação
-      destacado "Processar Mídia";
+      esquerda e seletor do tipo de mídia a baixar (vídeo completo em
+      MP4/MKV/WEBM/MOV ou apenas áudio em MP3/WAV/M4A/OPUS/FLAC) à direita;
+    - barra de entradas: URL da mídia, seletor de idioma/direção de tradução
+      (os dois primeiros pares são português <-> inglês) e o botão de ação
+      destacado "Processar Mídia" — que, durante a execução, dá lugar a uma
+      barra de progresso com percentual, para o usuário acompanhar cada etapa;
     - corpo em duas colunas: "Transcrição Original" (esquerda) e "Tradução
       Direta" (direita — painel reservado: o pipeline local ainda não traduz,
-      o painel está pronto para recebê-la quando isso existir).
+      o painel mostra a direção escolhida e está pronto para recebê-la).
 
 Todo o processamento pesado roda em um fio separado (gui.trabalhador); como
 o tkinter não admite acesso concorrente aos widgets (nem agendamento via
@@ -35,29 +37,25 @@ from media_para_texto.cli.coleta import PASTA_DOWNLOADS
 from media_para_texto.download import versao_ytdlp
 from media_para_texto.hardware import AmbienteHardware, detectar_ambiente
 from media_para_texto.versao import __versao__
-from media_para_texto.gui.trabalhador import (
-    ErroEntradaInvalida,
-    ExecucaoPipeline,
-    PASTA_TRANSCRICOES,
-    validar_idioma,
+from media_para_texto.gui.formatos import (
+    FORMATOS,
+    FORMATO_PADRAO,
+    formato_por_rotulo,
 )
+from media_para_texto.gui.idiomas import (
+    OPCOES_IDIOMA,
+    OPCAO_IDIOMA_PADRAO,
+    opcao_por_rotulo,
+    texto_painel_traducao,
+)
+from media_para_texto.gui.trabalhador import ExecucaoPipeline, PASTA_TRANSCRICOES
 
 # Configuração inicial do tema do CustomTkinter (rascunho do projeto).
 ctk.set_appearance_mode("System")  # Segue o tema do OS (Dark/Light).
 ctk.set_default_color_theme("dark-blue")
 
-# Opções do seletor de tipo de mídia (rascunho do projeto).
-TIPO_MIDIA_VIDEO = "Vídeo Completo (MP4)"
-TIPO_MIDIA_AUDIO = "Apenas Áudio (MP3)"
-
-# Textos iniciais das caixas do corpo (rascunho do projeto).
+# Texto inicial da caixa de transcrição (rascunho do projeto).
 TEXTO_AGUARDANDO = "[Aguardando execução...]\nO texto transcrito aparecerá aqui."
-TEXTO_TRADUCAO_RESERVADA = (
-    "[Aguardando execução...]\n"
-    "A tradução direta aparecerá aqui.\n\n"
-    "(A tradução ainda não faz parte do pipeline local — este painel está "
-    "reservado para a futura integração.)"
-)
 
 # Intervalo (ms) entre drenagens da fila de atualizações na interface:
 # invisível ao olho humano e suficiente para manter a janela fluida.
@@ -124,13 +122,15 @@ class AppConversorMidia(ctk.CTk):
         )
         self.btn_menu.grid(row=0, column=0, sticky="w")
 
-        # Seletor de Tipo de Mídia (Vídeo Completo vs. Apenas Áudio/MP3).
-        self.tipo_midia_var = tkinter.StringVar(value=TIPO_MIDIA_VIDEO)
+        # Seletor de Tipo de Mídia (vídeo completo ou apenas áudio, em vários
+        # formatos: MP4/MKV/WEBM/MOV e MP3/WAV/M4A/OPUS/FLAC).
+        self.tipo_midia_var = tkinter.StringVar(value=FORMATO_PADRAO.rotulo)
         self.dropdown_midia = ctk.CTkComboBox(
             self.frame_topo,
-            values=[TIPO_MIDIA_VIDEO, TIPO_MIDIA_AUDIO],
+            values=[formato.rotulo for formato in FORMATOS],
             variable=self.tipo_midia_var,
-            width=200,
+            width=220,
+            state="readonly",
         )
         self.dropdown_midia.grid(row=0, column=2, sticky="e")
 
@@ -149,23 +149,46 @@ class AppConversorMidia(ctk.CTk):
         )
         self.entry_url.grid(row=0, column=0, sticky="ew", padx=(0, 10))
 
-        # Seleção de Idioma (padrão PT).
-        self.entry_idioma = ctk.CTkEntry(
-            self.frame_input, placeholder_text="Idioma", width=80, height=35
+        # Seletor de Idioma/Direção (menu fechado: os dois primeiros itens são
+        # os pares português <-> inglês; abaixo vêm as demais línguas).
+        self.idioma_var = tkinter.StringVar(value=OPCAO_IDIOMA_PADRAO.rotulo)
+        self.combo_idioma = ctk.CTkComboBox(
+            self.frame_input,
+            values=[opcao.rotulo for opcao in OPCOES_IDIOMA],
+            variable=self.idioma_var,
+            width=210,
+            height=35,
+            state="readonly",
         )
-        self.entry_idioma.insert(0, "pt")
-        self.entry_idioma.grid(row=0, column=1, padx=(0, 10))
+        self.combo_idioma.grid(row=0, column=1, padx=(0, 10))
 
-        # Botão de processamento principal.
+        # Botão de processamento principal (dá lugar à barra de progresso
+        # durante a execução — mesmo espaço do grid).
         self.btn_processar = ctk.CTkButton(
             self.frame_input,
             text="Processar Mídia",
             fg_color="#1f6aa5",
             hover_color="#144870",
+            width=150,
             height=35,
             command=self.executar_pipeline,
         )
         self.btn_processar.grid(row=0, column=2)
+
+        # Barra de progresso com o percentual desenhado por cima: ocupa a
+        # célula do botão enquanto o pipeline roda (grid_remove/grid alternam
+        # os dois). Começa oculta.
+        self.barra_progresso = ctk.CTkProgressBar(
+            self.frame_input, width=150, height=35, corner_radius=6
+        )
+        self.barra_progresso.set(0.0)
+        self.lbl_progresso = ctk.CTkLabel(
+            self.barra_progresso,
+            text="0%",
+            text_color=("black", "white"),
+            fg_color="transparent",
+        )
+        self.lbl_progresso.place(relx=0.5, rely=0.5, anchor="center")
 
         # ---------------------------------------------------------
         # 3. CORPO DIVIDIDO (A: Transcrição | B: Tradução)
@@ -198,7 +221,9 @@ class AppConversorMidia(ctk.CTk):
         # Caixa de texto B (Tradução).
         self.txt_traducao = ctk.CTkTextbox(self.frame_corpo, wrap="word")
         self.txt_traducao.grid(row=1, column=1, sticky="nsew", padx=(5, 0))
-        self.txt_traducao.insert("0.0", TEXTO_TRADUCAO_RESERVADA)
+        self.txt_traducao.insert(
+            "0.0", texto_painel_traducao(OPCAO_IDIOMA_PADRAO)
+        )
 
         # ---------------------------------------------------------
         # 4. BARRA DE STATUS (rodapé: andamento do processamento)
@@ -276,9 +301,10 @@ class AppConversorMidia(ctk.CTk):
         """
         Coleta as entradas da tela e dispara o pipeline em segundo plano.
 
-        Valida URL e idioma (falha cedo, na própria janela, com alerta) e
-        então entrega o trabalho ao ExecucaoPipeline em um fio separado —
-        a janela permanece responsiva durante download e transcrição.
+        Valida URL e as opções dos seletores (falha cedo, na própria janela,
+        com alerta) e então entrega o trabalho ao ExecucaoPipeline em um fio
+        separado — a janela permanece responsiva e o botão dá lugar à barra
+        de progresso durante download e transcrição.
         """
         if self._execucao is not None and self._execucao.em_execucao:
             return  # Duplo clique no botão: mantém uma única execução.
@@ -292,14 +318,14 @@ class AppConversorMidia(ctk.CTk):
             self.entry_url.focus_set()
             return
 
+        # Seletores são menus fechados; a validação defensiva cobre qualquer
+        # valor inesperado sem deixar a janela em estado inconsistente.
         try:
-            idioma = validar_idioma(self.entry_idioma.get())
-        except ErroEntradaInvalida as exc:
-            messagebox.showwarning("Idioma inválido", str(exc))
-            self.entry_idioma.focus_set()
+            formato = formato_por_rotulo(self.tipo_midia_var.get())
+            opcao_idioma = opcao_por_rotulo(self.idioma_var.get())
+        except ValueError as exc:
+            messagebox.showwarning("Seleção inválida", str(exc))
             return
-
-        so_audio = self.tipo_midia_var.get() == TIPO_MIDIA_AUDIO
 
         self._definir_em_execucao(True)
         self._definir_status("Iniciando...")
@@ -308,9 +334,12 @@ class AppConversorMidia(ctk.CTk):
         # agendam a atualização no fio da interface.
         self._execucao = ExecucaoPipeline(
             url=url,
-            idioma=idioma,
-            so_audio=so_audio,
+            idioma=opcao_idioma.codigo,
+            formato=formato,
             ao_progresso=lambda mensagem: self._agendar(self._definir_status, mensagem),
+            ao_avanco=lambda fracao, mensagem: self._agendar(
+                self._atualizar_progresso, fracao, mensagem
+            ),
             ao_concluir=lambda texto, caminhos: self._agendar(
                 self._ao_concluir, texto, caminhos
             ),
@@ -329,11 +358,24 @@ class AppConversorMidia(ctk.CTk):
         self.txt_transcricao.delete("0.0", "end")
         self.txt_transcricao.insert("0.0", texto)
         self.txt_traducao.delete("0.0", "end")
-        self.txt_traducao.insert("0.0", TEXTO_TRADUCAO_RESERVADA)
+        self.txt_traducao.insert("0.0", self._texto_painel_traducao_atual())
         self._definir_status(
             f"Concluído: {len(caminhos)} transcrição(ões) em '{PASTA_TRANSCRICOES}'."
         )
         self._definir_em_execucao(False)
+
+    def _texto_painel_traducao_atual(self) -> str:
+        """
+        Monta o texto do painel de tradução para a direção selecionada.
+
+        Returns:
+            str: Aviso do painel (com a direção escolhida, quando houver).
+        """
+        try:
+            opcao = opcao_por_rotulo(self.idioma_var.get())
+        except ValueError:
+            return texto_painel_traducao(OPCAO_IDIOMA_PADRAO)
+        return texto_painel_traducao(opcao)
 
     def _ao_falhar(self, mensagem: str) -> None:
         """
@@ -348,16 +390,56 @@ class AppConversorMidia(ctk.CTk):
 
     def _definir_em_execucao(self, em_execucao: bool) -> None:
         """
-        Alterna o botão principal entre habilitado e "em processamento".
+        Alterna entre o botão e a barra de progresso no mesmo espaço da tela.
+
+        Durante a execução, o botão "Processar Mídia" dá lugar à barra de
+        progresso (mesma célula do grid) e as entradas ficam bloqueadas para
+        evitar edições no meio do processamento. Ao terminar, o botão volta
+        ao lugar e os controles são reabilitados.
 
         Args:
-            em_execucao (bool): True desabilita o botão e muda o texto,
-                evitando execuções concorrentes; False restaura o estado.
+            em_execucao (bool): True mostra a barra e bloqueia os controles;
+                False restaura o botão e as entradas.
         """
-        self.btn_processar.configure(
-            text="Processando..." if em_execucao else "Processar Mídia",
-            state="disabled" if em_execucao else "normal",
-        )
+        if em_execucao:
+            self.btn_processar.configure(text="Processando...", state="disabled")
+            self.btn_processar.grid_remove()
+            self.barra_progresso.grid(row=0, column=2)
+            self._atualizar_progresso(0.0, "Iniciando...")
+        else:
+            self.barra_progresso.grid_remove()
+            self.barra_progresso.set(0.0)
+            self.lbl_progresso.configure(text="0%")
+            self.btn_processar.grid()
+            self.btn_processar.configure(text="Processar Mídia", state="normal")
+        self._definir_controles_ativos(not em_execucao)
+
+    def _definir_controles_ativos(self, ativo: bool) -> None:
+        """
+        Habilita ou bloqueia os campos de entrada e os seletores.
+
+        Args:
+            ativo (bool): True restaura a edição; False bloqueia durante a
+                execução (os seletores voltam ao modo somente-leitura).
+        """
+        estado_campo = "normal" if ativo else "disabled"
+        estado_seletor = "readonly" if ativo else "disabled"
+        self.entry_url.configure(state=estado_campo)
+        self.dropdown_midia.configure(state=estado_seletor)
+        self.combo_idioma.configure(state=estado_seletor)
+
+    def _atualizar_progresso(self, fracao: float, mensagem: str) -> None:
+        """
+        Atualiza a barra de progresso e o rodapé (no fio da interface).
+
+        Args:
+            fracao (float): Fração concluída do pipeline (0 a 1).
+            mensagem (str): Etapa corrente exibida na barra de status.
+        """
+        valor = min(max(fracao, 0.0), 1.0)
+        self.barra_progresso.set(valor)
+        self.lbl_progresso.configure(text=f"{int(round(valor * 100))}%")
+        self._definir_status(mensagem)
 
     def _definir_status(self, mensagem: str) -> None:
         """

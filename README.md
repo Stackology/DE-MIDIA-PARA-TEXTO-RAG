@@ -63,18 +63,25 @@ python main.py --gui     # flag explícita para a mesma janela
 
 - **Barra superior**: menu sanduíche (☰) com o ambiente detectado (motor,
   GPU/CPU, modelo, versões) e atalhos para as pastas do projeto; seletor do
-  tipo de download — **Vídeo Completo (MP4)** ou **Apenas Áudio (MP3)**.
-- **Barra de entradas**: URL da mídia, idioma (padrão `pt`, aceita `auto`) e o
-  botão **Processar Mídia**.
+  tipo de download — **Vídeo Completo** (MP4/MKV/WEBM/MOV) ou **Apenas Áudio**
+  (MP3/WAV/M4A/OPUS/FLAC).
+- **Barra de entradas**: URL da mídia, seletor de **idioma/direção de
+  tradução** (menu fechado: os dois primeiros itens são **Português → Inglês**
+  e **Inglês → Português**; abaixo vêm a detecção automática e as demais
+  línguas suportadas) e o botão **Processar Mídia**.
+- **Progresso**: durante a execução o botão dá lugar a uma **barra de
+  progresso** no mesmo espaço, com percentual e a etapa corrente (baixando →
+  carregando o motor → transcrevendo → concluído); as entradas ficam
+  bloqueadas até o término.
 - **Corpo em duas colunas**: *Transcrição Original* (o conteúdo dos `.md`
   gerados) e *Tradução Direta* (painel reservado — a tradução ainda não faz
-  parte do pipeline local).
+  parte do pipeline local; o painel mostra a direção selecionada).
 - Downloads vão para `./temp_downloads`, transcrições para `./transcricoes`
   (mesma convenção do `converter.sh`); um rodapé de status acompanha o
   andamento (baixando → transcrevendo → concluído).
 - O processamento pesado roda em um **fio separado**: a janela permanece
-  responsiva durante download e transcrição (o botão desabilita enquanto
-  roda; fechar a janela no meio pergunta antes de abortar).
+  responsiva durante download e transcrição (fechar a janela no meio pergunta
+  antes de abortar).
 
 ### Linha de comando (CLI)
 
@@ -124,11 +131,13 @@ python main.py --help
 
 - Usa o **yt-dlp**: suporta YouTube, Instagram, TikTok, Twitter/X e centenas
   de outros sites.
-- O vídeo é baixado em `./temp_downloads` (melhor vídeo+áudio, mesclado em
-  MP4) e processado em seguida; o arquivo baixado **permanece** na pasta.
-- No modo **Apenas Áudio (MP3)** (GUI), só a melhor faixa de áudio é baixada e
-  convertida para MP3 — download muito mais leve, suficiente para transcrever
-  (`baixar_midia_apenas_audio` na fachada do pacote).
+- O vídeo é baixado em `./temp_downloads` (melhor vídeo+áudio, mesclado no
+  formato escolhido: MP4, MKV, WEBM ou MOV) e processado em seguida; o arquivo
+  baixado **permanece** na pasta.
+- No modo **Apenas Áudio** (GUI), só a melhor faixa de áudio é baixada e
+  convertida para MP3, WAV, M4A, OPUS ou FLAC — download muito mais leve,
+  suficiente para transcrever (`baixar_midia_apenas_audio` na fachada do
+  pacote).
 - Playlists retornam vários arquivos, todos transcritos no mesmo lote.
 - Somente os WAVs intermediários são apagados após o processamento.
 - Se o site exigir login (ex.: vídeos privados/age-restricted), passe cookies

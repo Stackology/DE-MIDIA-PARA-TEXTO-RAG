@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -132,6 +133,7 @@ def processar_arquivo(
     motor: MotorTranscricao,
     opcoes: OpcoesSaida,
     caminhos_reservados: set[Path] | None = None,
+    ao_progresso: Callable[[float], None] | None = None,
 ) -> RelatorioProcessamento:
     """
     Processa uma única mídia: extrai áudio, transcreve e grava .md (+ .srt).
@@ -146,6 +148,8 @@ def processar_arquivo(
         opcoes (OpcoesSaida): Parâmetros de saída e blocos.
         caminhos_reservados (set[Path] | None): Caminhos reservados no lote
             corrente (controle interno de colisão de nomes). Padrão None.
+        ao_progresso (Callable[[float], None] | None): Callback opcional de
+            progresso da transcrição (fração de 0 a 1). Padrão None.
 
     Returns:
         RelatorioProcessamento: Relatório com status, caminhos gerados e erro.
@@ -192,7 +196,13 @@ def processar_arquivo(
 
         try:
             extrair_audio(origem, caminho_wav, verbose=opcoes.verbose)
-            resultado: ResultadoTranscricao = motor.transcrever(caminho_wav)
+            if ao_progresso is not None:
+                ao_progresso(0.0)
+                resultado: ResultadoTranscricao = motor.transcrever(
+                    caminho_wav, ao_progresso=ao_progresso
+                )
+            else:
+                resultado = motor.transcrever(caminho_wav)
         except (ErroExtracao, ErroMotor) as exc:
             return RelatorioProcessamento(
                 origem=origem,

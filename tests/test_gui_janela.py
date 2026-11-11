@@ -127,16 +127,31 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertEqual(self.app.btn_processar.cget("state"), "normal")
 
     def test_layout_do_rascunho(self):
-        # Seletor de mídia com as duas opções do rascunho, idioma padrão "pt"
-        # e textos de espera nas caixas do corpo.
+        # Seletores com todas as opções, idioma/direção padrão (PT -> EN) e
+        # textos de espera nas caixas do corpo.
         self.assertEqual(self.app.tipo_midia_var.get(), "Vídeo Completo (MP4)")
         valores = self.app.dropdown_midia.cget("values")
         self.assertIn("Vídeo Completo (MP4)", valores)
+        self.assertIn("Vídeo Completo (MKV)", valores)
         self.assertIn("Apenas Áudio (MP3)", valores)
-        self.assertEqual(self.app.entry_idioma.get(), "pt")
+        self.assertIn("Apenas Áudio (WAV)", valores)
+        self.assertIn("Apenas Áudio (FLAC)", valores)
+        self.assertEqual(self.app.idioma_var.get(), "Português → Inglês")
+        valores_idioma = self.app.combo_idioma.cget("values")
+        self.assertEqual(valores_idioma[0], "Português → Inglês")
+        self.assertEqual(valores_idioma[1], "Inglês → Português")
+        self.assertIn("Automático (detectar idioma)", valores_idioma)
+        self.assertIn("Espanhol", valores_idioma)
         self.assertIn("Aguardando execução", self.app.txt_transcricao.get("0.0", "end"))
         self.assertIn("Aguardando execução", self.app.txt_traducao.get("0.0", "end"))
+        self.assertIn(
+            "Direção selecionada: Português → Inglês",
+            self.app.txt_traducao.get("0.0", "end"),
+        )
         self.assertEqual(self.app.lbl_status.cget("text"), "Pronto.")
+        # A barra de progresso começa oculta (o botão ocupa o lugar).
+        self.assertFalse(self.app.barra_progresso.grid_info())
+        self.assertTrue(self.app.btn_processar.grid_info())
 
     def test_url_vazia_alerta_e_nao_inicia_execucao(self):
         with mock.patch(
@@ -146,10 +161,10 @@ class TestJanelaPrincipal(unittest.TestCase):
         alerta.assert_called_once()
         self.assertIsNone(self.app._execucao)
 
-    def test_idioma_invalido_alerta_e_nao_inicia_execucao(self):
+    def test_selecao_invalida_alerta_e_nao_inicia_execucao(self):
+        # Defesa: mesmo com menu fechado, um valor inesperado não inicia nada.
         self.app.entry_url.insert(0, "https://youtu.be/x")
-        self.app.entry_idioma.delete("0", "end")
-        self.app.entry_idioma.insert(0, "portugues")
+        self.app.idioma_var.set("Klingon")
         with mock.patch(
             "media_para_texto.gui.janela.messagebox.showwarning"
         ) as alerta:
@@ -170,20 +185,25 @@ class TestJanelaPrincipal(unittest.TestCase):
         nomeados = fabrica.call_args.kwargs
         self.assertEqual(nomeados["url"], "https://youtu.be/x")
         self.assertEqual(nomeados["idioma"], "pt")
-        self.assertFalse(nomeados["so_audio"])
+        self.assertEqual(nomeados["formato"].rotulo, "Vídeo Completo (MP4)")
+        self.assertEqual(nomeados["formato"].extensao, "mp4")
         execucao_falsa.iniciar.assert_called_once()
-        # Botão desabilitado enquanto o pipeline roda.
+        # O botão deu lugar à barra de progresso.
         self.assertEqual(self.app.btn_processar.cget("state"), "disabled")
+        self.assertFalse(self.app.btn_processar.grid_info())
+        self.assertTrue(self.app.barra_progresso.grid_info())
 
     def test_seletor_apenas_audio_marca_so_audio(self):
         self.app.entry_url.insert(0, "https://youtu.be/x")
-        self.app.tipo_midia_var.set("Apenas Áudio (MP3)")
+        self.app.tipo_midia_var.set("Apenas Áudio (WAV)")
         with mock.patch(
             "media_para_texto.gui.janela.ExecucaoPipeline",
             return_value=mock.MagicMock(),
         ) as fabrica:
             self.app.executar_pipeline()
-        self.assertTrue(fabrica.call_args.kwargs["so_audio"])
+        formato = fabrica.call_args.kwargs["formato"]
+        self.assertEqual(formato.tipo, "audio")
+        self.assertEqual(formato.extensao, "wav")
 
     def test_conclusao_preenche_a_transcricao(self):
         self.app._ao_concluir("[00:00] Olá.", [Path("x.md")])
@@ -191,7 +211,45 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertIn("[00:00] Olá.", conteudo)
         self.assertNotIn("Aguardando execução", conteudo)
         self.assertEqual(self.app.btn_processar.cget("state"), "normal")
+        self.assertTrue(self.app.btn_processar.grid_info())
+        self.assertFalse(self.app.barra_progresso.grid_info())
         self.assertIn("Concluído", self.app.lbl_status.cget("text"))
+
+    def test_painel_de_traducao_acompanha_a_direcao_selecionada(self):
+        self.app.idioma_var.set("Inglês → Português")
+        self.app._ao_concluir("[00:00] Hi.", [Path("x.md")])
+        texto = self.app.txt_traducao.get("0.0", "end")
+        self.assertIn("Direção selecionada: Inglês → Português", texto)
+
+    def test_painel_de_traducao_sem_direcao_para_idioma_unico(self):
+        self.app.idioma_var.set("Espanhol")
+        self.app._ao_concluir("[00:00] Hola.", [Path("x.md")])
+        texto = self.app.txt_traducao.get("0.0", "end")
+        self.assertNotIn("Direção selecionada", texto)
+        self.assertIn("Aguardando execução", texto)
+
+    def test_barra_de_progresso_substitui_o_botao(self):
+        self.app._definir_em_execucao(True)
+        self.assertFalse(self.app.btn_processar.grid_info())
+        self.assertTrue(self.app.barra_progresso.grid_info())
+        self.assertEqual(self.app.btn_processar.cget("state"), "disabled")
+        self.assertEqual(self.app.entry_url.cget("state"), "disabled")
+        self.assertEqual(self.app.combo_idioma.cget("state"), "disabled")
+        self.assertEqual(self.app.dropdown_midia.cget("state"), "disabled")
+
+        self.app._atualizar_progresso(0.47, "Transcrevendo (1/1): a.mp3")
+        self.assertAlmostEqual(self.app.barra_progresso.get(), 0.47, places=2)
+        self.assertEqual(self.app.lbl_progresso.cget("text"), "47%")
+        self.assertIn("Transcrevendo", self.app.lbl_status.cget("text"))
+
+        self.app._definir_em_execucao(False)
+        self.assertTrue(self.app.btn_processar.grid_info())
+        self.assertFalse(self.app.barra_progresso.grid_info())
+        self.assertEqual(self.app.btn_processar.cget("state"), "normal")
+        self.assertEqual(self.app.entry_url.cget("state"), "normal")
+        self.assertEqual(self.app.combo_idioma.cget("state"), "readonly")
+        self.assertEqual(self.app.dropdown_midia.cget("state"), "readonly")
+        self.assertEqual(self.app.lbl_progresso.cget("text"), "0%")
 
 
 @unittest.skipUnless(GUI_DISPONIVEL, "Tk/customtkinter ou display indisponíveis")

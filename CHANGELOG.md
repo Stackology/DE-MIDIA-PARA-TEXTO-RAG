@@ -4,6 +4,39 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.2.0] — 2026-11-11
+
+### Adicionado
+
+- **Barra de progresso no lugar do botão (GUI)**: durante o processamento, o
+  botão **Processar Mídia** dá lugar a uma barra de progresso no mesmo espaço,
+  com percentual e etapa corrente (baixando → carregando o motor →
+  transcrevendo → concluído). O avanço é real, não decorativo: o yt-dlp
+  reporta a fração baixada e o faster-whisper reporta a fração do áudio
+  consumida a cada segmento; as etapas são mapeadas para faixas da barra
+  (download até 35%, motor até 40%, transcrição até 95%). As entradas e os
+  seletores ficam bloqueados durante a execução.
+- **Seletor de tipo de mídia ampliado (GUI)**: além de **Vídeo Completo
+  (MP4)** e **Apenas Áudio (MP3)**, agora há MKV/WEBM/MOV e **WAV**, M4A,
+  OPUS e FLAC (conversão via FFmpeg; formatos com perda usam 192 kbps e os
+  sem perda preservam a qualidade).
+- **Seletor de idioma/direção (GUI)**: o campo de idioma virou um menu
+  fechado cujas **duas primeiras opções** são **Português → Inglês** e
+  **Inglês → Português**; abaixo vêm a detecção automática e as demais
+  línguas suportadas pelo Whisper. O par selecionado define o idioma de
+  origem da transcrição e a direção exibida no painel *Tradução Direta*.
+- **Parâmetros opcionais de progresso no backend** (retrocompatíveis, sem
+  mudança de comportamento quando omitidos): `ao_progresso` em
+  `baixar_midia`, `baixar_midia_apenas_audio`, `processar_arquivo` e
+  `MotorTranscricao.transcrever`; `formato_video` em `baixar_midia` e
+  `formato_audio` em `baixar_midia_apenas_audio`.
+
+### Observação
+
+- A tradução automática ainda não integra o pipeline local: o painel
+  *Tradução Direta* mostra a direção escolhida e permanece reservado para a
+  futura integração.
+
 ## [2.1.1] — 2026-11-11
 
 ### Corrigido

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -244,15 +245,23 @@ class MotorFasterWhisper(MotorTranscricao):
         self._idioma = idioma
         self._tarefa = _TAREFAS.get(tarefa, "transcribe")
 
-    def transcrever(self, caminho_wav: Path) -> ResultadoTranscricao:
+    def transcrever(
+        self,
+        caminho_wav: Path,
+        ao_progresso: Callable[[float], None] | None = None,
+    ) -> ResultadoTranscricao:
         """
         Transcreve o WAV com timestamps por segmento.
 
         O áudio é decodificado localmente (ler_wav_mono_16k) e passado ao motor
         como array de amostras, evitando o decodificador PyAV do faster-whisper.
+        O callback de progresso (opcional) é chamado a cada segmento produzido,
+        com a fração do áudio já consumida (fim do segmento / duração).
 
         Args:
             caminho_wav (Path): WAV mono 16 kHz gerado pela extração FFmpeg.
+            ao_progresso (Callable[[float], None] | None): Callback opcional de
+                progresso (0 a 1). Padrão None (sem notificações).
 
         Returns:
             ResultadoTranscricao: Segmentos cronológicos, idioma detectado e duração.
@@ -271,15 +280,22 @@ class MotorFasterWhisper(MotorTranscricao):
             )
             # O faster-whisper é preguiçoso: os segmentos só são produzidos ao
             # consumir o gerador, por isso a coleta é feita aqui mesmo.
-            segmentos = [
-                Segmento(inicio=seg.start, fim=seg.end, texto=seg.text.strip())
-                for seg in gerador_segmentos
-                if seg.text.strip()
-            ]
+            segmentos: list[Segmento] = []
+            duracao = info.duration or 0.0
+            for seg in gerador_segmentos:
+                if seg.text.strip():
+                    segmentos.append(
+                        Segmento(inicio=seg.start, fim=seg.end, texto=seg.text.strip())
+                    )
+                if ao_progresso is not None and duracao > 0:
+                    ao_progresso(min(seg.end / duracao, 1.0))
         except Exception as exc:
             raise ErroMotor(
                 f"Falha ao transcrever '{caminho_wav.name}': {truncar_texto(str(exc))}"
             ) from exc
+
+        if ao_progresso is not None:
+            ao_progresso(1.0)
 
         return ResultadoTranscricao(
             segmentos=segmentos,
