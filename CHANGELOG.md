@@ -4,6 +4,34 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.1.1] — 2026-11-11
+
+### Corrigido
+
+- **Interface gráfica — atualizações de tela silenciosamente descartadas
+  (`gui/janela.py`)**: o processamento concluído, os arquivos `.md` eram
+  gravados, mas a transcrição não chegava às caixas e o botão "Processar
+  Mídia" ficava travado em "Processando...". Três defeitos encadeados:
+  - `callable(funcao)(*argumentos)` chamava o **booleano** retornado por
+    `callable()` (`TypeError: 'bool' object is not callable`): a chamada
+    agora é guardada por `if funcao and callable(funcao)`;
+  - `_agendar` recusava argumentos nomeados (`TypeError: ... unexpected
+    keyword argument 'text'`, disparado pelo menu avançado): a assinatura
+    passou a aceitar `*argumentos` e `**nomeados`, repassados intactos;
+  - o `after()` chamado de outro fio levanta `RuntimeError: main thread is
+    not in main loop` sempre que o `mainloop` não está despachando (o erro
+    era engolido e a atualização descartada). O transporte entre fios
+    passou a usar o padrão canônico do tkinter: fila `queue.Queue`
+    (`_agendar`) drenada no fio da interface por um `after()` periódico
+    de 50 ms (`_bombear_fila`) — nenhum fio de trabalho toca o
+    interpretador Tcl e a janela pode ser fechada durante o
+    processamento sem propagar erros.
+- **Testes da GUI**: novos casos de regressão exercem o caminho completo
+  relatado (fio de trabalho → fila → mainloop → widgets), antes não coberto
+  — repasse de posicionais/nomeados, atualização partindo de outro fio e o
+  pipeline inteiro preenchendo a caixa de transcrição e reabilitando o
+  botão.
+
 ## [2.1.0] — 2026-11-11
 
 ### Adicionado

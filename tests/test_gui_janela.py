@@ -7,9 +7,16 @@ pulados — o restante da suíte não depende deles. As janelas são criadas e
 destruídas sem entrar no mainloop; os diálogos (messagebox) são dublados.
 """
 
+import shutil
+import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from media_para_texto.gui import trabalhador
+from media_para_texto.pipeline import RelatorioProcessamento
 
 try:
     import importlib.util
@@ -37,6 +44,87 @@ class TestJanelaPrincipal(unittest.TestCase):
 
     def tearDown(self):
         self.app.destroy()
+
+    def _bombear_eventos(self, repeticoes: int = 25) -> None:
+        """Processa os eventos agendados via after() sem entrar no mainloop."""
+        for _ in range(repeticoes):
+            self.app.update()
+            time.sleep(0.02)
+
+    def test_agendar_repassa_argumentos_posicionais_e_nomeados(self):
+        # Regressão dos erros relatados: a chamada do callable (antes
+        # 'bool' não chamável) e a recusa de argumentos nomeados
+        # ("unexpected keyword argument 'text'").
+        recebido: dict[str, object] = {}
+
+        def registrar(*argumentos: object, **nomeados: object) -> None:
+            recebido["posicionais"] = argumentos
+            recebido["nomeados"] = nomeados
+
+        self.app._agendar(registrar, "a", 1, texto="Olá")
+        self._bombear_eventos()
+        self.assertEqual(recebido["posicionais"], ("a", 1))
+        self.assertEqual(recebido["nomeados"], {"texto": "Olá"})
+
+    def test_agendar_atualiza_widgets_a_partir_do_fio_de_trabalho(self):
+        # O pipeline roda em outro fio: as atualizações precisam atravessar
+        # o after() e chegar aos widgets no fio da interface.
+        def trabalho() -> None:
+            self.app._agendar(self.app.txt_transcricao.delete, "0.0", "end")
+            self.app._agendar(
+                self.app.txt_transcricao.insert, "0.0", "[00:00] Do fio de trabalho."
+            )
+            self.app._agendar(self.app.lbl_status.configure, text="Status do fio")
+
+        fio = threading.Thread(target=trabalho)
+        fio.start()
+        fio.join(timeout=5)
+        self._bombear_eventos()
+        self.assertIn(
+            "[00:00] Do fio de trabalho.", self.app.txt_transcricao.get("0.0", "end")
+        )
+        self.assertNotIn("Aguardando execução", self.app.txt_transcricao.get("0.0", "end"))
+        self.assertEqual(self.app.lbl_status.cget("text"), "Status do fio")
+
+    def test_processamento_em_segundo_plano_preenche_a_transcricao(self):
+        # Regressão do fluxo relatado: o backend conclui (arquivos .md
+        # gravados), mas o texto precisa ser injetado nas caixas via
+        # _agendar quando o fio de trabalho terminar.
+        pasta = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(pasta, ignore_errors=True))
+        midia = pasta / "video.mp4"
+        midia.write_bytes(b"x")
+        md = pasta / "video.md"
+        md.write_text("[00:00] Transcrição marshalled com sucesso.", encoding="utf-8")
+        relatorio = RelatorioProcessamento(origem=midia, status="ok", caminho_md=md)
+
+        with mock.patch.object(
+            trabalhador, "baixar_midia", return_value=[midia]
+        ), mock.patch.object(
+            trabalhador, "detectar_ambiente", return_value=object()
+        ), mock.patch.object(
+            trabalhador, "criar_motor", return_value=mock.MagicMock()
+        ), mock.patch.object(
+            trabalhador, "processar_arquivo", return_value=relatorio
+        ):
+            self.app.entry_url.insert(0, "https://exemplo.com/video")
+            self.app.executar_pipeline()
+
+            # Bombeia o mainloop enquanto o fio de trabalho processa; o
+            # botão volta a "normal" somente quando a conclusão atravessa o
+            # _agendar e atualiza a tela.
+            prazo = time.monotonic() + 10.0
+            while time.monotonic() < prazo:
+                self.app.update()
+                if self.app.btn_processar.cget("state") == "normal":
+                    break
+                time.sleep(0.02)
+
+        conteudo = self.app.txt_transcricao.get("0.0", "end")
+        self.assertIn("[00:00] Transcrição marshalled com sucesso.", conteudo)
+        self.assertNotIn("Aguardando execução", conteudo)
+        self.assertIn("Concluído", self.app.lbl_status.cget("text"))
+        self.assertEqual(self.app.btn_processar.cget("state"), "normal")
 
     def test_layout_do_rascunho(self):
         # Seletor de mídia com as duas opções do rascunho, idioma padrão "pt"

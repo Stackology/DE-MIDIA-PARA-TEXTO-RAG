@@ -12,15 +12,17 @@ Layout conforme o rascunho do projeto:
       o painel está pronto para recebê-la quando isso existir).
 
 Todo o processamento pesado roda em um fio separado (gui.trabalhador); como
-o tkinter não admite acesso concorrente aos widgets, as atualizações
-produzidas pelo fio de trabalho voltam ao fio da interface através de
-after() — o agrupamento em _agendar garante que nada toque a janela direto
-de outro fio, e que a janela possa ser fechada no meio do processamento
-sem propagar erros.
+o tkinter não admite acesso concorrente aos widgets (nem agendamento via
+after() de outro fio — o interpretador Tcl levanta "main thread is not in
+main loop" fora do mainloop), as atualizações produzidas pelos fios de
+trabalho são enfileiradas em _agendar() e drenadas no fio da interface por
+um after() periódico (_bombear_fila). Nenhum fio de trabalho toca a janela,
+e a janela pode ser fechada no meio do processamento sem propagar erros.
 """
 
 from __future__ import annotations
 
+import queue
 import subprocess
 import threading
 import tkinter
@@ -56,6 +58,10 @@ TEXTO_TRADUCAO_RESERVADA = (
     "(A tradução ainda não faz parte do pipeline local — este painel está "
     "reservado para a futura integração.)"
 )
+
+# Intervalo (ms) entre drenagens da fila de atualizações na interface:
+# invisível ao olho humano e suficiente para manter a janela fluida.
+INTERVALO_ATUALIZACOES_MS = 50
 
 
 def _descrever_ambiente(ambiente: AmbienteHardware) -> str:
@@ -206,6 +212,14 @@ class AppConversorMidia(ctk.CTk):
         )
         self.lbl_status.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 10))
 
+        # Fila thread-safe de atualizações: os fios de trabalho (pipeline,
+        # detecção do menu) depositam aqui; a drenagem acontece no fio da
+        # interface, agendada logo abaixo.
+        self._fila_atualizacoes: queue.Queue[
+            tuple[object, tuple[object, ...], dict[str, object]]
+        ] = queue.Queue()
+        self.after(INTERVALO_ATUALIZACOES_MS, self._bombear_fila)
+
         # Fechamento educado: pergunta quando há processamento em andamento.
         self.protocol("WM_DELETE_WINDOW", self._ao_fechar)
 
@@ -213,31 +227,50 @@ class AppConversorMidia(ctk.CTk):
     # Ponte com o fio de trabalho (threading)
     # ------------------------------------------------------------------
 
-    def _agendar(self, funcao: object, *argumentos: object) -> None:
+    def _agendar(self, funcao: object, *argumentos: object, **nomeados: object) -> None:
         """
-        Executa uma atualização de tela no fio da interface.
+        Enfileira uma atualização de tela para execução no fio da interface.
 
         O tkinter não é seguro para acesso concorrente: nenhum widget pode
-        ser tocado por outro fio. O fio de trabalho chama este método, que
-        agenda a atualização via after() para execução no mainloop. Falhas
-        (janela ou painel fechado no meio do processamento) são silenciadas
-        — o fio é daemon e termina junto com o processo.
+        ser tocado por outro fio — nem sequer via after(), que fora do
+        mainloop levanta "main thread is not in main loop". O fio de
+        trabalho apenas deposita (funcao, argumentos, nomeados) na fila
+        thread-safe; _bombear_fila, agendado por after() no fio da
+        interface, executa as chamadas de fato. Assim a janela pode ser
+        fechada no meio do processamento sem propagar erros ao fio de
+        trabalho (a fila morre junto com o processo).
 
         Args:
-            funcao (object): Callable sem referência a fio (ex.: método que
-                altera widgets).
-            *argumentos (object): Argumentos repassados à callable.
+            funcao (object): Callable a executar no fio da interface (ex.:
+                método que altera widgets).
+            *argumentos (object): Argumentos posicionais repassados à callable.
+            **nomeados (object): Argumentos nomeados repassados à callable
+                (ex.: o text=... do rotulo.configure do menu avançado).
         """
-        def executar_seguro() -> None:
+        self._fila_atualizacoes.put((funcao, argumentos, nomeados))
+
+    def _bombear_fila(self) -> None:
+        """
+        Drena a fila de atualizações no fio da interface (via after()).
+
+        Executa tudo o que os fios de trabalho enfileiraram desde a última
+        drenagem e agenda a próxima: enquanto a janela viver, este é o único
+        ponto por onde outros fios chegam aos widgets.
+        """
+        while True:
             try:
-                callable(funcao)(*argumentos)  # type: ignore[call-arg]
+                funcao, argumentos, nomeados = self._fila_atualizacoes.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if funcao and callable(funcao):
+                    funcao(*argumentos, **nomeados)
             except tkinter.TclError:
                 pass  # Widget destruído entre o agendamento e a execução.
-
         try:
-            self.after(0, executar_seguro)
-        except (tkinter.TclError, RuntimeError):
-            pass  # Janela fechada enquanto o pipeline ainda notificava.
+            self.after(INTERVALO_ATUALIZACOES_MS, self._bombear_fila)
+        except tkinter.TclError:
+            pass  # Janela destruída: a bomba morre junto.
 
     def executar_pipeline(self) -> None:
         """
