@@ -1,0 +1,103 @@
+# ============================================================================
+# media-para-texto — .gitignore
+#
+# Política do repositório: apenas código, testes, scripts e documentação de
+# desenvolvimento entram no histórico. Mídias (entradas do usuário) e saídas
+# geradas (transcrições .md/.srt, vídeos legendados) NUNCA são versionadas.
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# Mídias de vídeo — todas as extensões suportadas pelo projeto
+# ---------------------------------------------------------------------------
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.flv
+*.wmv
+*.mpg
+*.mpeg
+*.m4v
+*.ts
+*.3gp
+*.3g2
+*.ogv
+
+# ---------------------------------------------------------------------------
+# Mídias de áudio — todas as extensões suportadas pelo projeto
+# ---------------------------------------------------------------------------
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.oga
+*.opus
+*.wma
+*.aiff
+*.aif
+*.amr
+*.ape
+*.dsf
+*.wv
+
+# ---------------------------------------------------------------------------
+# Saídas geradas pelo programa
+# ---------------------------------------------------------------------------
+# Transcrições (Markdown) e legendas (SRT) são produtos do pipeline e ficam
+# fora do controle de versão. Exceções: a documentação do repositório.
+*.md
+!README.md
+!CHANGELOG.md
+*.srt
+
+# Pasta de destino dos downloads de --url (o conteúdo já está coberto pelas
+# extensões acima; ignorar a pasta evita entradas vazias no histórico).
+temp_downloads/
+
+# ---------------------------------------------------------------------------
+# Ambientes virtuais e artefatos de build Python
+# ---------------------------------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.eggs/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# ---------------------------------------------------------------------------
+# Testes, tipagem e cobertura
+# ---------------------------------------------------------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.cover
+
+# ---------------------------------------------------------------------------
+# Editores e IDEs
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# Sistema operacional
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini

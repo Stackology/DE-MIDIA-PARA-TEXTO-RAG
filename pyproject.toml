@@ -1,0 +1,64 @@
+# ============================================================================
+# media-para-texto — configuração do projeto (padrões PEP 517/518/621)
+#
+# Ponto central dos metadados: dependências, entry point de linha de comando
+# e versão — lida dinamicamente de media_para_texto/versao.py, a fonte única
+# da verdade (o mesmo valor exibido por --versao e no rodapé dos .md gerados).
+# ============================================================================
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "media-para-texto"
+description = "Conversor local e determinístico de mídia para texto (RAG): download por URL, transcrição offline e saída Markdown/SRT com legendagem."
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = [
+    "whisper",
+    "stt",
+    "transcricao",
+    "rag",
+    "yt-dlp",
+    "ffmpeg",
+    "markdown",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Conversion",
+    "Topic :: Text Processing :: Linguistic",
+]
+dependencies = [
+    "faster-whisper>=1.0.0",
+    "numpy>=1.24",
+    "yt-dlp>=2024.03.10",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+# Bibliotecas CUDA 12 para o CTranslate2 em GPUs NVIDIA (equivalente ao
+# requirements-gpu.txt; instalar apenas quando o diagnóstico indicar).
+gpu = ["nvidia-cublas-cu12"]
+
+[project.scripts]
+# Comando 'media-para-texto' disponível após 'pip install .' (equivalente ao
+# main.py e ao 'python -m media_para_texto').
+media-para-texto = "media_para_texto.cli:main"
+
+[tool.setuptools.packages.find]
+# Apenas o pacote principal: tests/, entrada/ e transcricoes/ ficam de fora
+# da distribuição (entrada/transcricoes são pastas de trabalho do usuário).
+include = ["media_para_texto*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "media_para_texto.versao.__versao__" }

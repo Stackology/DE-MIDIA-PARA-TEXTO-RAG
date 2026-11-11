@@ -1,0 +1,28 @@
+# Configuração de editores (editorconfig.org): garante UTF-8, LF e
+# indentação consistentes em qualquer editor/IDE usado no projeto.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 100
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.sh]
+indent_style = space
+indent_size = 4
+
+[*.md]
+# Dois espaços ao fim de linha são quebra forçada em Markdown: preservá-los
+# mantém a documentação íntegra (regras de trim não valem aqui).
+trim_trailing_whitespace = false

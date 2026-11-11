@@ -1,0 +1,20 @@
+# Dependências do projeto "Conversor de Mídia para Texto & Downloader (RAG)".
+#
+# faster-whisper: motor primário de STT (GPU NVIDIA/CUDA ou CPU).
+#   Na primeira execução, baixa o modelo selecionado do Hugging Face e mantém
+#   um cache local; nas execuções seguintes o funcionamento é 100% offline.
+#
+# yt-dlp: download de mídias por URL (YouTube, Instagram, etc.). Plataformas
+#   podem exigir autenticação em alguns casos — o yt-dlp aceita cookies do
+#   navegador (ver README, seção Downloader).
+#
+# whisper.cpp (opcional): motor alternativo em C/C++ para CPU, sem dependência
+#   Python — basta ter o binário compilado no PATH (ou informar com
+#   --caminho-whispercpp) e um modelo GGML. Não precisa ser instalado via pip.
+#
+# FFmpeg: obrigatório em qualquer cenário (extração de áudio e queima de
+# legendas). Instale no sistema, ex.: sudo apt install ffmpeg
+faster-whisper>=1.0.0
+# numpy: leitura das amostras de áudio WAV (mono 16 kHz) pelo motor faster-whisper.
+numpy>=1.24
+yt-dlp>=2024.03.10

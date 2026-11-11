@@ -1,0 +1,309 @@
+"""
+Orquestração do pipeline: extração -> transcrição -> arquivos de saída.
+
+Coordena os módulos independentes (FFmpeg, motor STT, geradores Markdown/SRT)
+para processar um arquivo ou um lote de mídias. É a camada reutilizável por
+diferentes frentes (CLI, GUI, automações), sem depender de apresentação.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from media_para_texto.extracao import (
+    ErroExtracao,
+    e_midia_suportada,
+    extrair_audio,
+    obter_duracao,
+    tem_fluxo_video,
+)
+from media_para_texto.legenda import (
+    EXTENSAO_VIDEO_SAIDA,
+    SUFIXO_VIDEO_LEGENDADO,
+    ErroLegenda,
+    queimar_legendas,
+)
+from media_para_texto.saida import (
+    agrupar_segmentos,
+    construir_metadados,
+    gerar_markdown,
+    gerar_srt,
+    gravar_arquivo_texto,
+)
+from media_para_texto.transcricao import (
+    ErroMotor,
+    MotorTranscricao,
+    ResultadoTranscricao,
+)
+
+
+@dataclass
+class OpcoesSaida:
+    """
+    Parâmetros de saída do pipeline.
+
+    Atributos:
+        destino (Path | None): Pasta de destino dos .md/.srt. None grava ao lado
+            de cada arquivo de origem.
+        segundos_bloco (int): Duração alvo de cada bloco "[MM:SS]" no Markdown.
+        caracteres_bloco (int): Tamanho de texto alvo de cada bloco.
+        gerar_srt (bool): Se True, gera também o arquivo de legendas .srt.
+        legendar (bool): Se True, queima a legenda no vídeo (gera .mp4 legendado).
+            Mídias sem fluxo de vídeo recebem apenas um aviso (impossível queimar).
+        sobrescrever (bool): Se True, reprocessa arquivos cujo .md já exista.
+            Padrão False (permite retomar lotes longos sem retrabalho).
+        incluir_data (bool): Se True, inclui a data de geração no cabeçalho.
+        verbose (bool): Se True, repassa a saída de diagnóstico do FFmpeg.
+    """
+
+    destino: Path | None = None
+    segundos_bloco: int = 30
+    caracteres_bloco: int = 500
+    gerar_srt: bool = True
+    legendar: bool = False
+    sobrescrever: bool = False
+    incluir_data: bool = False
+    verbose: bool = False
+
+
+@dataclass
+class RelatorioProcessamento:
+    """
+    Resultado do processamento de uma mídia.
+
+    Atributos:
+        origem (Path): Arquivo de mídia processado.
+        status (str): "ok", "pulado" ou "erro".
+        caminho_md (Path | None): Arquivo Markdown gerado/existente, se aplicável.
+        caminho_srt (Path | None): Arquivo SRT gerado, se aplicável.
+        caminho_video_legendado (Path | None): Vídeo MP4 com legenda queimada, se aplicável.
+        idioma (str | None): Código ISO do idioma detectado.
+        duracao_midia (float | None): Duração da mídia em segundos.
+        segundos_gastos (float): Tempo de processamento (0 quando pulado).
+        erro (str | None): Mensagem de erro quando status == "erro".
+        aviso (str | None): Aviso não fatal (ex.: --legendar em mídia sem vídeo).
+    """
+
+    origem: Path
+    status: str
+    caminho_md: Path | None = None
+    caminho_srt: Path | None = None
+    caminho_video_legendado: Path | None = None
+    idioma: str | None = None
+    duracao_midia: float | None = None
+    segundos_gastos: float = 0.0
+    erro: str | None = None
+    aviso: str | None = None
+
+
+def _caminho_saida_livre(
+    destino: Path,
+    origem: Path,
+    caminhos_reservados: set[Path],
+) -> tuple[Path, bool]:
+    """
+    Calcula o caminho de saída .md de uma origem, evitando colisões.
+
+    Regras: nome base = nome do arquivo original sem extensão. Quando outro
+    arquivo do mesmo lote já reservou esse nome (ex.: "video.mp4" e "video.mkv"
+    na mesma pasta), anexa sufixos numéricos determinísticos (_2, _3, ...).
+
+    Args:
+        destino (Path): Pasta de destino.
+        origem (Path): Arquivo de origem.
+        caminhos_reservados (set[Path]): Caminhos já reservidos neste lote.
+
+    Returns:
+        tuple[Path, bool]: Par (caminho .md, já_existe_no_disco).
+    """
+    caminho = destino / f"{origem.stem}.md"
+    sufixo = 1
+    while caminho in caminhos_reservados:
+        sufixo += 1
+        caminho = destino / f"{origem.stem}_{sufixo}.md"
+    return caminho, caminho.exists()
+
+
+def processar_arquivo(
+    origem: Path,
+    motor: MotorTranscricao,
+    opcoes: OpcoesSaida,
+    caminhos_reservados: set[Path] | None = None,
+) -> RelatorioProcessamento:
+    """
+    Processa uma única mídia: extrai áudio, transcreve e grava .md (+ .srt).
+
+    Fluxo: FFmpeg normaliza o áudio em WAV mono 16 kHz em diretório temporário
+    (removido ao final), o motor STT transcreve e os geradores de saída gravam
+    os arquivos definitivos na pasta de destino.
+
+    Args:
+        origem (Path): Arquivo de mídia (vídeo ou áudio) suportado.
+        motor (MotorTranscricao): Motor STT já carregado.
+        opcoes (OpcoesSaida): Parâmetros de saída e blocos.
+        caminhos_reservados (set[Path] | None): Caminhos reservados no lote
+            corrente (controle interno de colisão de nomes). Padrão None.
+
+    Returns:
+        RelatorioProcessamento: Relatório com status, caminhos gerados e erro.
+    """
+    reservados = caminhos_reservados if caminhos_reservados is not None else set()
+
+    if not e_midia_suportada(origem):
+        return RelatorioProcessamento(
+            origem=origem,
+            status="erro",
+            erro=(
+                f"Extensão não suportada: '{origem.suffix or '(sem extensão)'}'. "
+                "Formatos aceitos: vídeo (mp4, mkv, mov...) e áudio (mp3, wav, flac...)."
+            ),
+        )
+
+    destino = opcoes.destino or origem.parent
+    try:
+        destino.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return RelatorioProcessamento(
+            origem=origem, status="erro", erro=f"Pasta de destino inacessível: {exc}"
+        )
+
+    # Reserva o nome ANTES de transcrever: evita que dois arquivos com o mesmo
+    # nome base (ex.: aula.mp4 e aula.mkv) disputem o mesmo .md no lote.
+    caminho_md, ja_existe = _caminho_saida_livre(destino, origem, reservados)
+    reservados.add(caminho_md)
+
+    if ja_existe and not opcoes.sobrescrever:
+        return RelatorioProcessamento(
+            origem=origem,
+            status="pulado",
+            caminho_md=caminho_md,
+            erro=None,
+        )
+
+    inicio_processamento = time.perf_counter()
+
+    # A extração e o motor trabalham sobre um WAV temporário; ao sair do bloco
+    # with o diretório é removido, sem deixar resíduos no disco.
+    with tempfile.TemporaryDirectory(prefix="media_para_texto_") as pasta_temporaria:
+        caminho_wav = Path(pasta_temporaria) / "audio.wav"
+
+        try:
+            extrair_audio(origem, caminho_wav, verbose=opcoes.verbose)
+            resultado: ResultadoTranscricao = motor.transcrever(caminho_wav)
+        except (ErroExtracao, ErroMotor) as exc:
+            return RelatorioProcessamento(
+                origem=origem,
+                status="erro",
+                erro=str(exc),
+                segundos_gastos=time.perf_counter() - inicio_processamento,
+            )
+
+    duracao_midia = obter_duracao(origem)
+    blocos = agrupar_segmentos(
+        resultado.segmentos,
+        segundos_bloco=opcoes.segundos_bloco,
+        caracteres_bloco=opcoes.caracteres_bloco,
+    )
+    metadados = construir_metadados(
+        resultado=resultado,
+        duracao_midia=duracao_midia,
+        motor=motor.nome,
+        modelo=motor.modelo,
+        dispositivo=motor.dispositivo,
+        tarefa=motor.tarefa,
+        incluir_data=opcoes.incluir_data,
+    )
+
+    conteudo_md = gerar_markdown(origem.name, blocos, metadados)
+    try:
+        gravar_arquivo_texto(caminho_md, conteudo_md)
+    except OSError as exc:
+        return RelatorioProcessamento(
+            origem=origem,
+            status="erro",
+            erro=f"Falha ao gravar '{caminho_md}': {exc}",
+            segundos_gastos=time.perf_counter() - inicio_processamento,
+        )
+
+    # O SRT é gerado quando pedido, e também quando --legendar estiver ativo
+    # (a legenda queimada é renderizada a partir dele).
+    caminho_srt: Path | None = None
+    if opcoes.gerar_srt or opcoes.legendar:
+        caminho_srt = caminho_md.with_suffix(".srt")
+        try:
+            gravar_arquivo_texto(caminho_srt, gerar_srt(resultado.segmentos))
+        except OSError as exc:
+            return RelatorioProcessamento(
+                origem=origem,
+                status="erro",
+                caminho_md=caminho_md,
+                erro=f"Falha ao gravar '{caminho_srt}': {exc}",
+                segundos_gastos=time.perf_counter() - inicio_processamento,
+            )
+
+    # Queima da legenda no vídeo: só é possível quando a mídia tem imagem.
+    # Falhas aqui não invalidam a transcrição — viram aviso no relatório.
+    caminho_video_legendado: Path | None = None
+    aviso: str | None = None
+    if opcoes.legendar:
+        if tem_fluxo_video(origem):
+            try:
+                # Usa o mesmo nome base do .md (já único no lote) para o vídeo.
+                caminho_video_legendado = caminho_md.with_name(
+                    caminho_md.stem + SUFIXO_VIDEO_LEGENDADO + EXTENSAO_VIDEO_SAIDA
+                )
+                queimar_legendas(
+                    origem,
+                    caminho_srt or caminho_md.with_suffix(".srt"),
+                    caminho_video_legendado,
+                    verbose=opcoes.verbose,
+                )
+            except ErroLegenda as exc:
+                caminho_video_legendado = None
+                aviso = str(exc)
+        else:
+            aviso = (
+                "mídia sem fluxo de vídeo: legenda não queimada "
+                "(apenas o arquivo .srt foi gerado)"
+            )
+
+    return RelatorioProcessamento(
+        origem=origem,
+        status="ok",
+        caminho_md=caminho_md,
+        caminho_srt=caminho_srt,
+        caminho_video_legendado=caminho_video_legendado,
+        idioma=resultado.idioma,
+        duracao_midia=duracao_midia,
+        segundos_gastos=time.perf_counter() - inicio_processamento,
+        aviso=aviso,
+    )
+
+
+def processar_lote(
+    origens: list[Path],
+    motor: MotorTranscricao,
+    opcoes: OpcoesSaida,
+) -> list[RelatorioProcessamento]:
+    """
+    Processa uma lista de mídias em sequência com o mesmo motor carregado.
+
+    Args:
+        origens (list[Path]): Arquivos a processar (ordem dada pelo chamador).
+        motor (MotorTranscricao): Motor STT já carregado (compartilhado pelo lote).
+        opcoes (OpcoesSaida): Parâmetros de saída.
+
+    Returns:
+        list[RelatorioProcessamento]: Relatórios na mesma ordem das origens.
+    """
+    reservados: set[Path] = set()
+    relatorios: list[RelatorioProcessamento] = []
+    for origem in origens:
+        relatorios.append(
+            processar_arquivo(origem, motor, opcoes, caminhos_reservados=reservados)
+        )
+    motor.fechar()
+    return relatorios

@@ -1,0 +1,17 @@
+TRANSCRIÇÕES GERADAS
+====================
+
+Os arquivos gerados pelo conversor aparecem nesta pasta:
+
+  nome-do-video.md   -> transcrição em Markdown com blocos [MM:SS] (para RAG)
+  nome-do-video.srt  -> legendas padrão com timestamps precisos
+  nome-do-video_legendado.mp4 -> vídeo com legenda queimada (só com --legendar)
+
+O cabeçalho de cada .md registra o idioma detectado, a duração da mídia e o
+motor/modelo utilizado. Os arquivos originais, em "entrada", nunca são
+alterados ou apagados pelo programa. Mídias baixadas por URL ficam em
+"temp_downloads" (também sem serem apagadas).
+
+Como gerar (a partir da pasta do projeto):
+    ./converter.sh
+    ./converter.sh --legendar     # também gera os vídeos legendados

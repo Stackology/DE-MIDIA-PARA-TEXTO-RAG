@@ -1,0 +1,10 @@
+# Dependências opcionais para execução em GPU NVIDIA (CUDA).
+
+# O CTranslate2 (backend do faster-whisper) carrega "libcublas.so.12" em tempo de
+# execução. Em máquinas com apenas o driver NVIDIA instalado (sem CUDA Toolkit),
+# esta biblioteca não existe no sistema — o pacote pip abaixo a fornece dentro do
+# ambiente Python, e o software a localiza automaticamente em tempo de execução.
+#
+# Instale APENAS se possuir GPU NVIDIA e o diagnóstico indicar falta de CUDA:
+#     pip install -r requirements-gpu.txt
+nvidia-cublas-cu12

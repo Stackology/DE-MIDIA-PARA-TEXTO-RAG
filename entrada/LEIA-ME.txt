@@ -1,0 +1,26 @@
+COLOQUE AQUI OS ARQUIVOS DE MÍDIA A TRANSCREVER
+==================================================
+
+Arraste para dentro desta pasta os arquivos de vídeo ou áudio que deseja
+transcrever. Formatos aceitos:
+
+  Vídeo: mp4, mkv, mov, avi, webm, flv, wmv, mpg, mpeg, m4v, ts, 3gp...
+  Áudio: mp3, wav, flac, m4a, aac, ogg, opus, wma, aiff, amr...
+
+Depois, com a pasta do projeto aberta no terminal, execute:
+
+    ./converter.sh
+
+Todas as mídias desta pasta serão transcritas e os arquivos .md e .srt
+aparecerão na pasta "transcricoes".
+
+Observações:
+- Rerodar o ./converter.sh não retrabalha: mídias cujo .md já existe em
+  "transcricoes" são puladas automaticamente.
+- Para reaproveitar o que já foi lido, apague o .md correspondente em
+  "transcricoes" ou rode com --sobrescrever.
+- Opções extras podem ser passadas direto, ex.: ./converter.sh --idioma pt
+- Para gerar vídeos com legenda queimada: ./converter.sh --legendar
+- Também é possível transcrever direto de uma URL do YouTube/Instagram,
+  sem copiar arquivos para cá:
+      .venv/bin/python main.py --url 'https://youtu.be/xxxx' --pasta-saida transcricoes

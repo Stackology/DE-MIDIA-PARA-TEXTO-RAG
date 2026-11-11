@@ -1,0 +1,294 @@
+# Conversor de Mídia para Texto & Downloader (RAG)
+
+Programa **local e determinístico** que converte mídias em texto para uso em
+RAG. Aceita **arquivos locais** (vídeo ou áudio — mp4, mkv, mov, mp3, wav,
+flac, entre outros) ou **URLs da internet** (YouTube, Instagram e centenas de
+sites via yt-dlp). O áudio é extraído com FFmpeg, a fala é transcrita com
+modelos de IA locais e o resultado são arquivos **Markdown (.md)** com marcas
+de tempo `[MM:SS]` e **legendas (.srt)** — com a opção de **queimar a legenda
+no vídeo** (`--legendar`), gerando um MP4 legendado pronto para compartilhar.
+
+- 100% local: nenhuma API em nuvem, nenhum processamento externo, privacidade total.
+- Downloader integrado: `--url` baixa a mídia (yt-dlp) e processa em seguida.
+- Adapta-se ao hardware: GPU NVIDIA (CUDA) quando disponível, CPU otimizada quando não.
+- Idioma padrão `pt` (Português), forçável ou automático (`--idioma auto`).
+- Saída determinística: mesma entrada + mesmo modelo = mesmo resultado.
+
+---
+
+## Requisitos
+
+| Item | Obrigatório? | Observação |
+|---|---|---|
+| Python 3.10+ | Sim | Testado em Python 3.14 |
+| FFmpeg + ffprobe | Sim | `sudo apt install ffmpeg` (Linux) |
+| faster-whisper | Sim (motor primário) | `pip install faster-whisper` |
+| yt-dlp | Sim (download por URL) | `pip install yt-dlp` |
+| nvidia-cublas-cu12 | Só p/ GPU* | Ver seção [GPU NVIDIA](#gpu-nvidia-cuda) |
+| whisper.cpp | Opcional (motor alternativo) | Binário compilado + modelo GGML |
+
+\* Apenas em máquinas com GPU NVIDIA cujo sistema não tenha o CUDA Toolkit 12 instalado.
+
+## Instalação
+
+```bash
+# 1. Crie um ambiente virtual e ative-o
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Instale as dependências (FFmpeg deve estar no sistema)
+pip install -r requirements.txt
+
+# 3. (Opcional, máquinas com GPU NVIDIA) suporte a CUDA sem toolkit:
+pip install -r requirements-gpu.txt
+```
+
+> O primeiro uso de cada modelo de transcrição baixa os pesos do Hugging Face
+> (uma única vez) e mantém cache local; depois disso a execução é totalmente offline.
+
+## Uso
+
+```bash
+# Diagnóstico de hardware (detecta GPU/CUDA, mostra o motor e modelo escolhidos)
+python main.py --diagnostico
+
+# Baixar um vídeo do YouTube e transcrever (salva em ./temp_downloads)
+python main.py --url 'https://youtu.be/xxxx' --pasta-saida ./transcricoes
+
+# Baixar, transcrever E queimar a legenda no vídeo (gera xxxx_legendado.mp4)
+python main.py --url 'https://youtu.be/xxxx' --legendar
+
+# Transcrever um arquivo local (gera aula.md e aula.srt ao lado do vídeo)
+python main.py --arquivo aula.mp4
+
+# Transcrever uma pasta inteira, gravando os resultados em outra pasta
+python main.py --arquivo ./gravacoes --pasta-saida ./transcricoes
+
+# Varrer subpastas também
+python main.py --arquivo ./gravacoes --pasta-saida ./transcricoes --recursivo
+
+# Legendar um vídeo local com idioma e modelo específicos
+python main.py --arquivo reuniao.mkv --legendar --idioma pt --modelo medium
+
+# Detecção automática de idioma (em vez do padrão 'pt')
+python main.py --arquivo entrevista.mp3 --idioma auto
+
+# Executar em CPU (mesmo havendo GPU), com modelo leve
+python main.py --arquivo entrevista.mp3 --dispositivo cpu --modelo tiny
+
+# Usar o motor whisper.cpp com um modelo GGML
+python main.py --arquivo aula.wav --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
+
+# Traduzir a fala para inglês em vez de transcrever no idioma original
+python main.py --arquivo reuniao.mp4 --tarefa traduzir
+
+# Ver todas as opções
+python main.py --help
+```
+
+> Os comandos também aceitam a origem como argumento posicional (ex.:
+> `python main.py aula.mp4`) — equivalente a `--arquivo aula.mp4`. Informe
+> apenas **uma** entrada: `--url`, `--arquivo` ou o caminho posicional.
+
+### Downloader (`--url`)
+
+- Usa o **yt-dlp**: suporta YouTube, Instagram, TikTok, Twitter/X e centenas
+  de outros sites.
+- O vídeo é baixado em `./temp_downloads` (melhor vídeo+áudio, mesclado em
+  MP4) e processado em seguida; o arquivo baixado **permanece** na pasta.
+- Playlists retornam vários arquivos, todos transcritos no mesmo lote.
+- Somente os WAVs intermediários são apagados após o processamento.
+- Se o site exigir login (ex.: vídeos privados/age-restricted), passe cookies
+  do navegador exportando para um arquivo e definindo a variável de ambiente:
+  `YTDLP_COOKIES=/caminho/cookies.txt python main.py --url ...` — ou copie os
+  cookies com `yt-dlp --cookies-from-browser firefox --skip-download URL` uma
+  vez para validar o acesso.
+
+### Legendagem (`--legendar`)
+
+- Gera o `.srt` (sempre) e renderiza a legenda **sobre a imagem** com o filtro
+  `subtitles` do FFmpeg (libass), re-codificando em MP4 (H.264/AAC) compatível
+  com qualquer tocador: `nome-do-video_legendado.mp4`.
+- Mídias somente-áudio (mp3, wav...) não podem ser legendadas — nesse caso o
+  programa emite um aviso e mantém apenas o `.srt`.
+- A queima re-codifica o vídeo e pode demorar em arquivos longos.
+
+### Comportamento em lotes
+
+- A transcrição de pastas é feita em ordem alfabética determinística.
+- Mídias cujo `.md` de saída já existe são **puladas** (permite retomar lotes
+  longos sem retrabalho). Use `--sobrescrever` para reprocessar tudo.
+- Arquivos com o mesmo nome base (ex.: `aula.mp4` e `aula.mkv`) recebem sufixos
+  automáticos (`aula.md`, `aula_2.md`).
+
+## Estratégia de adaptação de hardware
+
+A escolha é automática (visível no início de cada execução e em `--diagnostico`):
+
+| Hardware detectado | Dispositivo | Modelo padrão | Precisão |
+|---|---|---|---|
+| GPU NVIDIA com CUDA utilizável e ≥ 8 GB de VRAM (ex.: RTX 3060) | cuda | `medium` | float16 |
+| GPU NVIDIA com CUDA utilizável e < 8 GB de VRAM | cuda | `small` | float16 |
+| Sem GPU (CPU com ≥ 4 núcleos) | cpu | `base` | int8 (quantizado) |
+| Sem GPU (CPU modesta, < 4 núcleos) | cpu | `tiny` | int8 (quantizado) |
+
+O motor padrão é o **faster-whisper** (CUDA ou CPU). Se ele não estiver instalado
+e o binário do **whisper.cpp** estiver disponível no PATH, o whisper.cpp é usado
+automaticamente — motor C/C++ leve, otimizado para instruções de CPU como AVX2.
+
+## Formato dos arquivos gerados
+
+**Markdown** (`nome-da-midia.md`) — blocos de ~30 s / 500 caracteres (ajustáveis
+com `--segundos-bloco` e `--caracteres-bloco`), sempre fechados em fronteiras de
+frase para preservar coerência semântica na recuperação por RAG:
+
+```markdown
+# Transcrição — aula.mp4
+
+- **Arquivo original:** `aula.mp4`
+- **Idioma detectado:** Português (pt) — confiança 98%
+- **Duração da mídia:** 12:34
+- **Motor de transcrição:** faster-whisper (dispositivo: cuda) — modelo `medium`
+
+## Transcrição
+
+[00:00] Bom dia a todos, hoje vamos falar sobre arquitetura de software...
+[00:32] O primeiro tópico é a separação de responsabilidades entre módulos...
+[01:03] ...
+```
+
+> O formato `[MM:SS]` segue a especificação do projeto: em mídias com mais de
+> 1 hora os minutos continuam crescendo (ex.: `[75:30]`), mantendo o padrão fixo
+> e pesquisável.
+
+**Legendas** (`nome-da-midia.srt`) — uma entrada por segmento detectado:
+
+```srt
+1
+00:00:00,000 --> 00:00:12,400
+Bom dia a todos, hoje vamos falar sobre arquitetura de software...
+```
+
+## Arquitetura
+
+Módulos independentes (acoplamento fraco, coesão alta), reutilizáveis por CLI,
+GUI ou automações. Cada domínio é um pacote; cada responsabilidade, um arquivo.
+Os `__init__.py` são fachadas: importe sempre do domínio
+(ex.: `from media_para_texto.saida import gerar_srt`).
+
+```
+media_para_texto/
+├── __init__.py      # Fachada pública: API estável do pacote inteiro
+├── __main__.py      # Ponto de entrada 'python -m media_para_texto'
+├── versao.py        # Versão do software (fonte única da verdade)
+├── cli/             # Interface de linha de comando (apresentação)
+│   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem
+│   ├── coleta.py        # Resolução das origens: --url / --arquivo / posicional
+│   ├── diagnostico.py   # Relatório de hardware e ferramentas (--diagnostico)
+│   ├── relatorios.py    # Mensagens do terminal (status por arquivo, resumo do lote)
+│   ├── codigos_saida.py # Códigos de saída (0/1/2/130 — contrato p/ scripts)
+│   └── principal.py     # Orquestração da CLI e ponto de entrada main()
+├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
+├── extracao/        # Mídias no disco + FFmpeg/ffprobe
+│   ├── descoberta.py    # Varredura de pastas e validação de extensões
+│   ├── audio.py         # FFmpeg: WAV mono 16 kHz pcm_s16le
+│   └── inspecao.py      # ffprobe: duração e detecção de fluxo de vídeo
+├── transcricao/     # Motores STT plugáveis
+│   ├── base.py          # Contratos: Segmento, ResultadoTranscricao, MotorTranscricao
+│   ├── fabrica.py       # criar_motor(): motor/dispositivo/modelo/precisão
+│   ├── motor_faster_whisper.py  # Motor primário (CUDA float16 / CPU int8)
+│   └── motor_whisper_cpp.py     # Motor alternativo via subprocess (SRT)
+├── saida/           # Arquivos gerados a partir da transcrição
+│   ├── timestamps.py    # [MM:SS], durações legíveis e timestamps SRT
+│   ├── blocos.py        # Agrupamento de segmentos em blocos (RAG)
+│   ├── markdown.py      # Documento .md: cabeçalho + blocos [MM:SS]
+│   ├── srt.py           # Legendas .srt
+│   └── arquivos.py      # Gravação em disco (UTF-8, LF — determinística)
+├── legenda.py       # Queima de legendas no vídeo (filtro subtitles/libass)
+├── hardware.py      # Detecção de GPU/CUDA (CTranslate2 + nvidia-smi) e CPU
+└── utils/           # Apoio genérico puro
+    ├── idiomas.py       # Códigos ISO -> nomes em português
+    └── texto.py         # Truncamento de mensagens de erro
+```
+
+Onde estender (receita para futuras adições):
+
+- **Nova flag da CLI**: adicione em `cli/argumentos.py` (grupo temático) e
+  consuma em `cli/principal.py`;
+- **Novo formato de download** (formato/cookies/auth): `download.py`;
+- **Nova sonda de mídia** (resolução, codecs): `extracao/inspecao.py`;
+- **Novo motor STT**: implemente os contratos de `transcricao/base.py` e
+  registre em `transcricao/fabrica.py`;
+- **Novo formato de saída** (json/txt/...): novo módulo em `saida/` +
+  reexportação na fachada do domínio;
+- **Nova etapa do pipeline** (diarização, resumo...): `pipeline.py`.
+
+
+Decisões técnicas relevantes:
+
+- **FFmpeg via subprocess com argumentos fixos** (`-map 0:a:0 -ar 16000 -ac 1 -c:a pcm_s16le`):
+  abordagem universal de demuxing, sem leitores por extensão, determinística em
+  arquivos com múltiplas trilhas de áudio.
+- **Áudio temporário**: o WAV intermediário vive em diretório temporário e é
+  removido ao final; nada de resíduos ao lado dos arquivos do usuário.
+- **Decodificação WAV com a biblioteca padrão** (`wave` + numpy): evita a
+  dependência do PyAV no caminho crítico (quebras de compatibilidade entre
+  versões já quebraram o faster-whisper) e mantém o fluxo 100% determinístico.
+- **Motor carregado uma vez por lote**: o modelo permanece em memória entre
+  arquivos (evita recarregar pesos a cada transcrição).
+- **Download via Python API do yt-dlp** (sem shell): caminhos finais extraídos
+  de `requested_downloads`, com resolução de playlists e múltiplos arquivos.
+  Toda a integração com o yt-dlp vive isolada em `download.py` (inclusive a
+  versão reportada pelo `--diagnostico`): `baixar_midia()` recebe apenas a URL
+  e a pasta de destino, e devolve os caminhos ao orquestrador.
+- **Escapamento seguro no filtro `subtitles`**: o SRT é copiado para diretório
+  temporário com nome fixo e o FFmpeg roda com esse diretório como cwd —
+  caminhos com acentos, espaços ou `:` nunca quebram o comando.
+- **Determinismo da saída**: UTF-8, quebras LF, sem data de geração por padrão
+  (`--incluir-data` adiciona, se desejado).
+
+## GPU NVIDIA (CUDA)
+
+O suporte a GPU é verificado em duas etapas: o **driver** (via `nvidia-smi`) e a
+**disponibilidade real** pelo CTranslate2 — que pode não ter suporte compilado
+ou não encontrar `libcublas.so.12`. Nesse último caso:
+
+```bash
+# Solução portátil (não toca no sistema): instala as libs CUDA dentro do venv
+pip install -r requirements-gpu.txt
+```
+
+O software localiza essas bibliotecas automaticamente (pacotes pip `nvidia-*`,
+`LD_LIBRARY_PATH` ou diretórios padrão do CUDA) e as pré-carrega no processo.
+Máquinas com CUDA Toolkit instalado no sistema não precisam de nada disto.
+
+Para fixar qual GPU usar em máquinas com mais de uma: `CUDA_VISIBLE_DEVICES=0 python main.py ...`.
+
+## whisper.cpp (motor alternativo)
+
+Para máquinas sem Python com CTranslate2 utilizável, ou por preferência:
+
+```bash
+# 1. Compile o whisper.cpp (github.com/ggerganov/whisper.cpp) e deixe o binário
+#    'whisper-cli' no PATH (ou informe com --caminho-whispercpp)
+# 2. Baixe um modelo GGML:
+wget https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -P ~/modelos
+# 3. Execute:
+python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
+```
+
+## Testes
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+122 testes organizados espelhando os módulos (um arquivo
+`test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
+em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
+geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
+real gerado nos próprios testes), sonda de fluxo de vídeo, queima real de
+legendas (vídeo de teste gerado nos testes), opções e erros do downloader
+yt-dlp, parser SRT do whisper.cpp, regras da fábrica de motores, validações da
+CLI (flags, origens e mensagens de terminal) e o pipeline completo com motor
+simulado — que também valida o contrato de plugabilidade de novos motores.
