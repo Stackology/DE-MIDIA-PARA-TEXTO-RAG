@@ -4,6 +4,34 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.3.0] — 2026-11-11
+
+### Adicionado
+
+- **Tradução local na GUI (duas passagens)**: a caixa *Transcrição Original*
+  passa a receber sempre o texto no **idioma detectado no áudio**, e a caixa
+  *Tradução Direta* recebe o texto no **idioma de destino** escolhido no
+  seletor. Para inglês, a segunda passagem usa a tarefa nativa de tradução do
+  Whisper (`translate`); para os demais idiomas, a transcrição forçada no
+  destino. Nenhuma dependência nova: o mesmo motor local faz as duas
+  passagens, e a barra de progresso mostra as etapas (original → tradução).
+- **Pasta `traducoes/`**: os `.md`/`.srt` da segunda passagem são gravados
+  ali (título `# Tradução — ...`), sem tocar em `transcricoes/`.
+- **Aviso no painel direito** quando não há tradução: destino **Automático**,
+  idioma detectado igual ao destino ou falha ao carregar o motor de tradução.
+
+### Corrigido
+
+- **Texto no painel errado (GUI)**: o seletor de idioma forçava o idioma da
+  transcrição (ex.: áudio alemão + "Português → Inglês" gerava português na
+  caixa *Transcrição Original*). Agora a transcrição original é sempre
+  detectada automaticamente e a tradução é gerada em separado, cada uma na
+  sua caixa.
+- **Resultado antigo mascarando a nova seleção (GUI)**: a GUI reutilizava
+  `.md` existentes (`status="pulado"`), então trocar o idioma/formato e
+  processar de novo mostrava o texto antigo. A GUI agora sobrescreve as
+  saídas (`sobrescrever=True`).
+
 ## [2.2.0] — 2026-11-11
 
 ### Adicionado

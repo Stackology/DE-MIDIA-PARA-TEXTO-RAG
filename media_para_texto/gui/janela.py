@@ -9,9 +9,9 @@ Layout conforme o rascunho do projeto:
       (os dois primeiros pares são português <-> inglês) e o botão de ação
       destacado "Processar Mídia" — que, durante a execução, dá lugar a uma
       barra de progresso com percentual, para o usuário acompanhar cada etapa;
-    - corpo em duas colunas: "Transcrição Original" (esquerda) e "Tradução
-      Direta" (direita — painel reservado: o pipeline local ainda não traduz,
-      o painel mostra a direção escolhida e está pronto para recebê-la).
+    - corpo em duas colunas: "Transcrição Original" (esquerda, sempre no
+      idioma detectado) e "Tradução Direta" (direita, no idioma de destino
+      escolhido no seletor; sem destino, o painel explica como escolher).
 
 Todo o processamento pesado roda em um fio separado (gui.trabalhador); como
 o tkinter não admite acesso concorrente aos widgets (nem agendamento via
@@ -48,7 +48,12 @@ from media_para_texto.gui.idiomas import (
     opcao_por_rotulo,
     texto_painel_traducao,
 )
-from media_para_texto.gui.trabalhador import ExecucaoPipeline, PASTA_TRANSCRICOES
+from media_para_texto.gui.trabalhador import (
+    PASTA_TRADUCOES,
+    PASTA_TRANSCRICOES,
+    ExecucaoPipeline,
+    ResultadoExecucao,
+)
 
 # Configuração inicial do tema do CustomTkinter (rascunho do projeto).
 ctk.set_appearance_mode("System")  # Segue o tema do OS (Dark/Light).
@@ -331,42 +336,68 @@ class AppConversorMidia(ctk.CTk):
         self._definir_status("Iniciando...")
 
         # Callbacks já marshaled: o fio de trabalho apenas chama funções que
-        # agendam a atualização no fio da interface.
+        # agendam a atualização no fio da interface. A transcrição original é
+        # sempre detectada automaticamente; o seletor define o destino da
+        # tradução (segunda passagem) — "Automático" não traduz.
         self._execucao = ExecucaoPipeline(
             url=url,
-            idioma=opcao_idioma.codigo,
+            idioma=None,
+            idioma_traducao=opcao_idioma.destino,
             formato=formato,
             ao_progresso=lambda mensagem: self._agendar(self._definir_status, mensagem),
             ao_avanco=lambda fracao, mensagem: self._agendar(
                 self._atualizar_progresso, fracao, mensagem
             ),
-            ao_concluir=lambda texto, caminhos: self._agendar(
-                self._ao_concluir, texto, caminhos
+            ao_concluir=lambda resultado: self._agendar(
+                self._ao_concluir, resultado
             ),
             ao_falhar=lambda mensagem: self._agendar(self._ao_falhar, mensagem),
         )
         self._execucao.iniciar()
 
-    def _ao_concluir(self, texto: str, caminhos: list[Path]) -> None:
+    def _ao_concluir(self, resultado: ResultadoExecucao) -> None:
         """
-        Exibe a transcrição concluída (chamado no fio da interface).
+        Exibe a transcrição original e a tradução (chamado no fio da interface).
 
         Args:
-            texto (str): Conteúdo dos .md gerados (concatenados).
-            caminhos (list[Path]): Caminhos dos arquivos .md gravados.
+            resultado (ResultadoExecucao): Textos e caminhos gerados pelo
+                trabalhador.
         """
         self.txt_transcricao.delete("0.0", "end")
-        self.txt_transcricao.insert("0.0", texto)
+        self.txt_transcricao.insert("0.0", resultado.texto_original)
+
         self.txt_traducao.delete("0.0", "end")
-        self.txt_traducao.insert("0.0", self._texto_painel_traducao_atual())
-        self._definir_status(
-            f"Concluído: {len(caminhos)} transcrição(ões) em '{PASTA_TRANSCRICOES}'."
+        if resultado.texto_traducao is not None:
+            self.txt_traducao.insert("0.0", resultado.texto_traducao)
+        else:
+            self.txt_traducao.insert(
+                "0.0",
+                self._texto_painel_traducao_atual(
+                    nota=resultado.aviso_traducao, aguardando=False
+                ),
+            )
+
+        resumo = (
+            f"{len(resultado.caminhos_originais)} transcrição(ões) em "
+            f"'{PASTA_TRANSCRICOES}'"
         )
+        if resultado.caminhos_traducao:
+            resumo += (
+                f" e {len(resultado.caminhos_traducao)} tradução(ões) em "
+                f"'{PASTA_TRADUCOES}'"
+            )
+        self._definir_status(f"Concluído: {resumo}.")
         self._definir_em_execucao(False)
 
-    def _texto_painel_traducao_atual(self) -> str:
+    def _texto_painel_traducao_atual(
+        self, nota: str | None = None, aguardando: bool = True
+    ) -> str:
         """
         Monta o texto do painel de tradução para a direção selecionada.
+
+        Args:
+            nota (str | None): Aviso adicional a exibir no painel.
+            aguardando (bool): True antes da execução; False após concluir.
 
         Returns:
             str: Aviso do painel (com a direção escolhida, quando houver).
@@ -374,8 +405,10 @@ class AppConversorMidia(ctk.CTk):
         try:
             opcao = opcao_por_rotulo(self.idioma_var.get())
         except ValueError:
-            return texto_painel_traducao(OPCAO_IDIOMA_PADRAO)
-        return texto_painel_traducao(opcao)
+            return texto_painel_traducao(
+                OPCAO_IDIOMA_PADRAO, nota=nota, aguardando=aguardando
+            )
+        return texto_painel_traducao(opcao, nota=nota, aguardando=aguardando)
 
     def _ao_falhar(self, mensagem: str) -> None:
         """

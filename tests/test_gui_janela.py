@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from media_para_texto.gui import trabalhador
+from media_para_texto.gui.trabalhador import ResultadoExecucao
 from media_para_texto.pipeline import RelatorioProcessamento
 
 try:
@@ -184,7 +185,9 @@ class TestJanelaPrincipal(unittest.TestCase):
         fabrica.assert_called_once()
         nomeados = fabrica.call_args.kwargs
         self.assertEqual(nomeados["url"], "https://youtu.be/x")
-        self.assertEqual(nomeados["idioma"], "pt")
+        # A transcrição original é automática; o seletor define o destino.
+        self.assertIsNone(nomeados["idioma"])
+        self.assertEqual(nomeados["idioma_traducao"], "en")
         self.assertEqual(nomeados["formato"].rotulo, "Vídeo Completo (MP4)")
         self.assertEqual(nomeados["formato"].extensao, "mp4")
         execucao_falsa.iniciar.assert_called_once()
@@ -206,7 +209,13 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertEqual(formato.extensao, "wav")
 
     def test_conclusao_preenche_a_transcricao(self):
-        self.app._ao_concluir("[00:00] Olá.", [Path("x.md")])
+        self.app._ao_concluir(
+            ResultadoExecucao(
+                texto_original="[00:00] Olá.",
+                texto_traducao=None,
+                caminhos_originais=[Path("x.md")],
+            )
+        )
         conteudo = self.app.txt_transcricao.get("0.0", "end")
         self.assertIn("[00:00] Olá.", conteudo)
         self.assertNotIn("Aguardando execução", conteudo)
@@ -215,18 +224,45 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertFalse(self.app.barra_progresso.grid_info())
         self.assertIn("Concluído", self.app.lbl_status.cget("text"))
 
+    def test_conclusao_preenche_a_traducao_na_caixa_direita(self):
+        self.app._ao_concluir(
+            ResultadoExecucao(
+                texto_original="[00:00] Olá.",
+                texto_traducao="[00:00] Hello.",
+                caminhos_originais=[Path("x.md")],
+                caminhos_traducao=[Path("traducoes/x.md")],
+            )
+        )
+        self.assertIn("[00:00] Olá.", self.app.txt_transcricao.get("0.0", "end"))
+        self.assertIn("[00:00] Hello.", self.app.txt_traducao.get("0.0", "end"))
+        status = self.app.lbl_status.cget("text")
+        self.assertIn("transcrição", status)
+        self.assertIn("tradução", status)
+
     def test_painel_de_traducao_acompanha_a_direcao_selecionada(self):
         self.app.idioma_var.set("Inglês → Português")
-        self.app._ao_concluir("[00:00] Hi.", [Path("x.md")])
+        self.app._ao_concluir(
+            ResultadoExecucao(
+                texto_original="[00:00] Hi.",
+                texto_traducao=None,
+                caminhos_originais=[Path("x.md")],
+            )
+        )
         texto = self.app.txt_traducao.get("0.0", "end")
         self.assertIn("Direção selecionada: Inglês → Português", texto)
 
     def test_painel_de_traducao_sem_direcao_para_idioma_unico(self):
         self.app.idioma_var.set("Espanhol")
-        self.app._ao_concluir("[00:00] Hola.", [Path("x.md")])
+        self.app._ao_concluir(
+            ResultadoExecucao(
+                texto_original="[00:00] Hola.",
+                texto_traducao=None,
+                caminhos_originais=[Path("x.md")],
+            )
+        )
         texto = self.app.txt_traducao.get("0.0", "end")
         self.assertNotIn("Direção selecionada", texto)
-        self.assertIn("Aguardando execução", texto)
+        self.assertIn("Idioma de destino: Espanhol (es)", texto)
 
     def test_barra_de_progresso_substitui_o_botao(self):
         self.app._definir_em_execucao(True)

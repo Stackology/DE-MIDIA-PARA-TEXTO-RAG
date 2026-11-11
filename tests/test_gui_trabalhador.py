@@ -18,12 +18,15 @@ from media_para_texto.download import ErroDownload
 from media_para_texto.gui import trabalhador
 from media_para_texto.gui.formatos import FORMATO_PADRAO, FormatoMidia, formato_por_rotulo
 from media_para_texto.gui.trabalhador import (
+    PASTA_TRADUCOES,
+    PASTA_TRANSCRICOES,
     ErroEntradaInvalida,
     ExecucaoPipeline,
-    PASTA_TRANSCRICOES,
+    ResultadoExecucao,
     validar_idioma,
 )
 from media_para_texto.pipeline import RelatorioProcessamento
+from media_para_texto.transcricao import ErroMotor
 
 # Formatos usados nos casos (resolvidos pelo mesmo mapa da GUI).
 FORMATO_MP3 = formato_por_rotulo("Apenas Áudio (MP3)")
@@ -86,7 +89,7 @@ class TestExecucaoPipeline(unittest.TestCase):
 
         self.progressos: list[str] = []
         self.avancos: list[tuple[float, str]] = []
-        self.conclusoes: list[tuple[str, list[Path]]] = []
+        self.conclusoes: list[ResultadoExecucao] = []
         self.falhas: list[str] = []
 
     def tearDown(self):
@@ -97,6 +100,9 @@ class TestExecucaoPipeline(unittest.TestCase):
         midias: list[Path],
         relatorios: list[RelatorioProcessamento],
         formato: FormatoMidia = FORMATO_PADRAO,
+        idioma_traducao: str | None = None,
+        motores: list[_MotorFalso] | None = None,
+        falha_motor: Exception | None = None,
     ) -> types.SimpleNamespace:
         """
         Executa o pipeline com o backend dublado e devolve os dublês.
@@ -104,28 +110,44 @@ class TestExecucaoPipeline(unittest.TestCase):
         Args:
             midias (list[Path]): Caminhos que o download "baixa".
             relatorios (list[RelatorioProcessamento]): Relatórios que
-                processar_arquivo devolve, na ordem das mídias.
+                processar_arquivo devolve, na ordem das chamadas.
             formato (FormatoMidia): Opção do seletor de tipo de mídia da GUI.
+            idioma_traducao (str | None): Destino da segunda passagem.
+            motores (list[_MotorFalso] | None): Motores devolvidos por
+                criar_motor (um por passagem). Padrão: um único motor.
+            falha_motor (Exception | None): Erro a levantar na criação do
+                motor de tradução (segunda chamada).
 
         Returns:
-            types.SimpleNamespace: Dublês (motor, fabrica, processar,
+            types.SimpleNamespace: Dublês (motor, motores, fabrica, processar,
                 baixar_video, baixar_audio) para inspecionar as chamadas.
         """
+        lista_motores = motores or [_MotorFalso()]
         execucao = ExecucaoPipeline(
             url="https://exemplo.com/video",
-            idioma="pt",
+            idioma=None,
+            idioma_traducao=idioma_traducao,
             formato=formato,
             ao_progresso=self.progressos.append,
-            ao_concluir=lambda texto, caminhos: self.conclusoes.append(
-                (texto, caminhos)
-            ),
+            ao_concluir=self.conclusoes.append,
             ao_falhar=self.falhas.append,
             ao_avanco=lambda fracao, mensagem: self.avancos.append(
                 (fracao, mensagem)
             ),
         )
         so_audio = formato.tipo == "audio"
-        motor = _MotorFalso()
+        motor = lista_motores[0]
+        contador = {"chamadas": 0}
+
+        def criar_motor_falso(*argumentos: object, **nomeados: object) -> object:
+            """Devolve os motores na ordem; a 2ª chamada pode falhar."""
+            if falha_motor is not None and contador["chamadas"] >= 1:
+                raise falha_motor
+            indice = min(contador["chamadas"], len(lista_motores) - 1)
+            contador["chamadas"] += 1
+            return lista_motores[indice]
+
+        fabrica = mock.MagicMock(side_effect=criar_motor_falso)
         with mock.patch.object(
             trabalhador,
             "baixar_midia",
@@ -137,13 +159,14 @@ class TestExecucaoPipeline(unittest.TestCase):
         ) as baixar_audio, mock.patch.object(
             trabalhador, "detectar_ambiente", return_value=object()
         ), mock.patch.object(
-            trabalhador, "criar_motor", return_value=motor
-        ) as fabrica, mock.patch.object(
+            trabalhador, "criar_motor", side_effect=fabrica
+        ), mock.patch.object(
             trabalhador, "processar_arquivo", side_effect=relatorios
         ) as processar:
             execucao.executar()
         return types.SimpleNamespace(
             motor=motor,
+            motores=lista_motores,
             fabrica=fabrica,
             processar=processar,
             baixar_video=baixar_video,
@@ -157,9 +180,12 @@ class TestExecucaoPipeline(unittest.TestCase):
         dubles = self._executar_com_dubles([self.midia], [relatorio])
 
         self.assertEqual(self.falhas, [])
+        resultado = self.conclusoes[0]
         self.assertEqual(
-            self.conclusoes, [(self.md.read_text(encoding="utf-8"), [self.md])]
+            resultado.texto_original, self.md.read_text(encoding="utf-8")
         )
+        self.assertEqual(resultado.caminhos_originais, [self.md])
+        self.assertIsNone(resultado.texto_traducao)
         # O download usa a pasta da CLI (temp_downloads) e o formato padrão.
         dubles.baixar_video.assert_called_once_with(
             "https://exemplo.com/video",
@@ -174,6 +200,7 @@ class TestExecucaoPipeline(unittest.TestCase):
         self.assertEqual(argumentos[0], self.midia)
         self.assertIs(argumentos[1], dubles.motor)
         self.assertEqual(argumentos[2].destino, PASTA_TRANSCRICOES)
+        self.assertTrue(argumentos[2].sobrescrever)
         self.assertTrue(callable(nomeados["ao_progresso"]))
         # O motor é fechado ao final (libera VRAM/memória).
         self.assertTrue(dubles.motor.fechado)
@@ -249,7 +276,7 @@ class TestExecucaoPipeline(unittest.TestCase):
             idioma="pt",
             formato=FORMATO_PADRAO,
             ao_progresso=self.progressos.append,
-            ao_concluir=lambda texto, caminhos: None,
+            ao_concluir=lambda resultado: None,
             ao_falhar=self.falhas.append,
             ao_avanco=lambda fracao, mensagem: self.avancos.append(
                 (fracao, mensagem)
@@ -298,13 +325,111 @@ class TestExecucaoPipeline(unittest.TestCase):
         self.assertEqual(self.falhas, [])
         self.assertEqual(len(self.conclusoes), 1)
 
-    def test_idioma_e_repassado_ao_motor(self):
+    def test_original_usa_deteccao_automatica(self):
         relatorio = RelatorioProcessamento(
             origem=self.midia, status="ok", caminho_md=self.md
         )
         dubles = self._executar_com_dubles([self.midia], [relatorio])
         opcoes_motor = dubles.fabrica.call_args.args[0]
-        self.assertEqual(opcoes_motor.idioma, "pt")
+        self.assertIsNone(opcoes_motor.idioma)
+        self.assertEqual(dubles.fabrica.call_count, 1)
+
+    def test_destino_gera_segunda_passagem_com_tarefa_de_traducao(self):
+        md_original = self.md
+        caminho_traducao = self.raiz / "traducao.md"
+        caminho_traducao.write_text(
+            "# Transcrição — video.mp4\n\n## Transcrição\n\n[00:00] Hello.\n",
+            encoding="utf-8",
+        )
+        original = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=md_original, idioma="de"
+        )
+        traducao = RelatorioProcessamento(
+            origem=self.midia,
+            status="ok",
+            caminho_md=caminho_traducao,
+            idioma="en",
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia],
+            [original, traducao],
+            idioma_traducao="en",
+            motores=[_MotorFalso(), _MotorFalso()],
+        )
+
+        self.assertEqual(self.falhas, [])
+        resultado = self.conclusoes[0]
+        self.assertEqual(
+            resultado.texto_original, md_original.read_text(encoding="utf-8")
+        )
+        self.assertIn("Hello", resultado.texto_traducao)
+        self.assertIn("# Tradução —", resultado.texto_traducao)
+        self.assertIn("## Tradução", resultado.texto_traducao)
+        self.assertEqual(resultado.caminhos_originais, [md_original])
+        self.assertEqual(resultado.caminhos_traducao, [caminho_traducao])
+        self.assertIsNone(resultado.aviso_traducao)
+
+        # Duas passagens: original (auto) e tradução para o inglês.
+        self.assertEqual(dubles.fabrica.call_count, 2)
+        primeira = dubles.fabrica.call_args_list[0].args[0]
+        segunda = dubles.fabrica.call_args_list[1].args[0]
+        self.assertIsNone(primeira.idioma)
+        self.assertEqual(segunda.idioma, "en")
+        self.assertEqual(segunda.tarefa, "traduzir")
+        # Os dois motores são fechados.
+        self.assertTrue(all(motor.fechado for motor in dubles.motores))
+        # A segunda saída vai para a pasta de traduções e sobrescreve.
+        opcoes_traducao = dubles.processar.call_args_list[1].args[2]
+        self.assertEqual(opcoes_traducao.destino, PASTA_TRADUCOES)
+        self.assertTrue(opcoes_traducao.sobrescrever)
+
+    def test_destino_nao_ingles_usa_transcricao_forcada(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md, idioma="de"
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia],
+            [relatorio, relatorio],
+            idioma_traducao="pt",
+            motores=[_MotorFalso(), _MotorFalso()],
+        )
+        segunda = dubles.fabrica.call_args_list[1].args[0]
+        self.assertEqual(segunda.idioma, "pt")
+        self.assertEqual(segunda.tarefa, "transcrever")
+
+    def test_destino_igual_ao_detectado_nao_traduz(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md, idioma="pt"
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia], [relatorio], idioma_traducao="pt"
+        )
+        self.assertEqual(self.falhas, [])
+        resultado = self.conclusoes[0]
+        self.assertIsNone(resultado.texto_traducao)
+        self.assertIn("já é o destino", resultado.aviso_traducao)
+        self.assertEqual(dubles.fabrica.call_count, 1)
+
+    def test_falha_no_motor_de_traducao_vira_aviso_sem_perder_o_original(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md, idioma="de"
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia],
+            [relatorio],
+            idioma_traducao="en",
+            motores=[_MotorFalso(), _MotorFalso()],
+            falha_motor=ErroMotor("modelo de tradução ausente"),
+        )
+        self.assertEqual(self.falhas, [])
+        resultado = self.conclusoes[0]
+        self.assertEqual(
+            resultado.texto_original, self.md.read_text(encoding="utf-8")
+        )
+        self.assertIsNone(resultado.texto_traducao)
+        self.assertIn("Tradução indisponível", resultado.aviso_traducao)
+        self.assertIn("modelo de tradução ausente", resultado.aviso_traducao)
+        self.assertTrue(dubles.motores[0].fechado)
 
     def _executar_e_coletar(self) -> None:
         """Executa a execução padrão (setUp) sem dublar o download."""
@@ -313,9 +438,7 @@ class TestExecucaoPipeline(unittest.TestCase):
             idioma="pt",
             formato=FORMATO_PADRAO,
             ao_progresso=self.progressos.append,
-            ao_concluir=lambda texto, caminhos: self.conclusoes.append(
-                (texto, caminhos)
-            ),
+            ao_concluir=self.conclusoes.append,
             ao_falhar=self.falhas.append,
         ).executar()
 
@@ -331,7 +454,7 @@ class TestFioSegundoPlano(unittest.TestCase):
             idioma=None,
             formato=FORMATO_PADRAO,
             ao_progresso=eventos.append,
-            ao_concluir=lambda texto, caminhos: eventos.append("concluiu"),
+            ao_concluir=lambda resultado: eventos.append("concluiu"),
             ao_falhar=lambda mensagem: eventos.append("falhou"),
         )
 

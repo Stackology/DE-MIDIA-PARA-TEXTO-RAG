@@ -2,22 +2,24 @@
 Opções do seletor de idioma/direção de tradução da interface gráfica.
 
 As duas primeiras opções são os pares bidirecionais português <-> inglês
-(idioma de origem da transcrição e destino desejado da tradução); em seguida
-vem a detecção automática e as demais línguas suportadas pelo motor Whisper.
-O módulo é puro (sem widgets): a janela exibe os rótulos e o trabalhador
-consome apenas o código ISO forçado no motor.
+(origem e destino da tradução); em seguida vem a detecção automática e as
+demais línguas suportadas pelo motor Whisper. Em todas as opções o que
+importa para o pipeline é o **destino**: a transcrição original é sempre
+detectada automaticamente e a tradução é gerada para esse idioma. O módulo é
+puro (sem widgets): a janela exibe os rótulos e o trabalhador consome apenas
+o código ISO do destino.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Texto do painel de tradução quando nenhuma direção foi escolhida.
+from media_para_texto.utils import nome_idioma
+
+# Texto do painel de tradução quando nenhum destino foi escolhido.
 TEXTO_TRADUCAO_RESERVADA = (
-    "[Aguardando execução...]\n"
-    "A tradução direta aparecerá aqui.\n\n"
-    "(Selecione uma direção — ex.: Português → Inglês — para indicar o destino "
-    "desejado. A tradução automática ainda não faz parte do pipeline local.)"
+    "Selecione um idioma de destino no seletor (ex.: Português → Inglês) "
+    "para gerar a tradução direta."
 )
 
 
@@ -37,6 +39,21 @@ class OpcaoIdioma:
     rotulo: str
     codigo: str | None
     direcao: tuple[str, str] | None = None
+
+    @property
+    def destino(self) -> str | None:
+        """
+        Código ISO do idioma de destino da tradução.
+
+        Nos pares é o segundo idioma (ex.: "en" em "Português → Inglês"); nas
+        opções de idioma único é o próprio código. None em "Automático".
+
+        Returns:
+            str | None: Código ISO do destino, ou None quando não há destino.
+        """
+        if self.direcao is not None:
+            return self.direcao[1]
+        return self.codigo
 
 
 #: Pares bidirecionais exibidos no topo (requisito do rascunho do projeto).
@@ -130,22 +147,36 @@ def opcao_por_rotulo(rotulo: str) -> OpcaoIdioma:
     raise ValueError(f"Idioma desconhecido: '{rotulo}'.")
 
 
-def texto_painel_traducao(opcao: OpcaoIdioma) -> str:
+def texto_painel_traducao(
+    opcao: OpcaoIdioma, nota: str | None = None, aguardando: bool = True
+) -> str:
     """
     Monta o texto do painel "Tradução Direta" para a opção selecionada.
 
     Args:
         opcao (OpcaoIdioma): Opção corrente do seletor de idioma.
+        nota (str | None): Aviso adicional a exibir (ex.: falha na tradução).
+        aguardando (bool): True prefixa o aviso de espera (antes de executar);
+            False monta apenas o destino e a nota (após a execução).
 
     Returns:
-        str: Texto inicial do painel — mostra a direção escolhida e o aviso de
-            que a tradução automática ainda não integra o pipeline local.
+        str: Texto do painel — destino escolhido e o que aparecerá após o
+            processamento.
     """
-    if opcao.direcao is None:
-        return TEXTO_TRADUCAO_RESERVADA
-    return (
-        f"[Aguardando execução...]\n"
-        f"Direção selecionada: {opcao.rotulo}\n\n"
-        "(A tradução automática ainda não faz parte do pipeline local — este "
-        "painel está reservado para a futura integração.)"
-    )
+    if opcao.destino is None:
+        texto = TEXTO_TRADUCAO_RESERVADA
+    else:
+        nome = nome_idioma(opcao.destino)
+        if opcao.direcao is not None:
+            cabecalho = f"Direção selecionada: {opcao.rotulo}"
+        else:
+            cabecalho = f"Idioma de destino: {nome} ({opcao.destino})"
+        texto = (
+            f"{cabecalho}\n\n"
+            f"(A tradução para {nome} aparecerá aqui após o processamento.)"
+        )
+    if aguardando:
+        texto = f"[Aguardando execução...]\n{texto}"
+    if nota:
+        texto = f"{texto}\n\n{nota}"
+    return texto

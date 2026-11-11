@@ -65,23 +65,32 @@ python main.py --gui     # flag explícita para a mesma janela
   GPU/CPU, modelo, versões) e atalhos para as pastas do projeto; seletor do
   tipo de download — **Vídeo Completo** (MP4/MKV/WEBM/MOV) ou **Apenas Áudio**
   (MP3/WAV/M4A/OPUS/FLAC).
-- **Barra de entradas**: URL da mídia, seletor de **idioma/direção de
+- **Barra de entradas**: URL da mídia, seletor de **idioma de destino da
   tradução** (menu fechado: os dois primeiros itens são **Português → Inglês**
   e **Inglês → Português**; abaixo vêm a detecção automática e as demais
   línguas suportadas) e o botão **Processar Mídia**.
 - **Progresso**: durante a execução o botão dá lugar a uma **barra de
   progresso** no mesmo espaço, com percentual e a etapa corrente (baixando →
-  carregando o motor → transcrevendo → concluído); as entradas ficam
-  bloqueadas até o término.
-- **Corpo em duas colunas**: *Transcrição Original* (o conteúdo dos `.md`
-  gerados) e *Tradução Direta* (painel reservado — a tradução ainda não faz
-  parte do pipeline local; o painel mostra a direção selecionada).
-- Downloads vão para `./temp_downloads`, transcrições para `./transcricoes`
-  (mesma convenção do `converter.sh`); um rodapé de status acompanha o
-  andamento (baixando → transcrevendo → concluído).
+  carregando o motor → transcrevendo original → traduzindo → concluído); as
+  entradas ficam bloqueadas até o término.
+- **Corpo em duas colunas**: *Transcrição Original* (sempre no idioma
+  detectado no áudio) e *Tradução Direta* (texto no idioma de destino
+  escolhido). Sem destino (opção **Automático**), o painel direito apenas
+  explica como escolher.
+- Downloads vão para `./temp_downloads`, transcrições para `./transcricoes` e
+  traduções para `./traducoes` (mesma convenção do `converter.sh`); um rodapé
+  de status acompanha o andamento (baixando → transcrevendo → traduzindo →
+  concluído).
+- **Tradução local em duas passagens**: o Whisper transcreve o original com
+  detecção automática e, em seguida, gera o texto no idioma de destino. Para
+  **inglês** usa a tarefa nativa de tradução (`translate`); para os demais
+  idiomas força a transcrição no destino. O custo é uma segunda passagem pelo
+  áudio; a barra de progresso mostra as duas etapas.
+- A GUI **sempre reprocessa** o que for enviado (sobrescreve `.md`/`.srt`
+  existentes), para que a troca de idioma/formato tenha efeito imediato.
 - O processamento pesado roda em um **fio separado**: a janela permanece
-  responsiva durante download e transcrição (fechar a janela no meio pergunta
-  antes de abortar).
+  responsiva durante download, transcrição e tradução (fechar a janela no meio
+  pergunta antes de abortar).
 
 ### Linha de comando (CLI)
 
@@ -211,6 +220,11 @@ frase para preservar coerência semântica na recuperação por RAG:
 Bom dia a todos, hoje vamos falar sobre arquitetura de software...
 ```
 
+**Tradução** (`traducoes/nome-da-midia.md` e `.srt`) — gerada pela GUI quando
+há um idioma de destino no seletor; mesmo formato do Markdown acima, com o
+título `# Tradução — ...`. A transcrição original permanece intacta em
+`transcricoes/`.
+
 ## Arquitetura
 
 Módulos independentes (acoplamento fraco, coesão alta), reutilizáveis por CLI,
@@ -233,6 +247,8 @@ media_para_texto/
 ├── gui/             # Interface gráfica (customtkinter) — camada de visualização
 │   ├── despacho.py      # Regra de entrada: --gui/sem argumentos abre a GUI
 │   ├── trabalhador.py   # Ponte com o backend: pipeline em fio separado (callbacks)
+│   ├── formatos.py      # Catálogo do seletor de tipo de mídia
+│   ├── idiomas.py       # Catálogo do seletor de idioma/destino
 │   └── janela.py        # Widgets e layout (rascunho do projeto)
 ├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
 ├── extracao/        # Mídias no disco + FFmpeg/ffprobe
