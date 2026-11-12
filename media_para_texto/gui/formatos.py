@@ -1,11 +1,11 @@
 """
 Formatos de mídia oferecidos pelo seletor da interface gráfica.
 
-Cada opção do seletor corresponde a um formato final de download: vídeo
-completo (mp4, mkv, webm, mov) ou apenas a faixa de áudio (mp3, wav, m4a,
-opus, flac). O módulo é puro (sem widgets): a janela exibe os rótulos e o
-trabalhador consome tipo/extensão para escolher a função de download e o
-formato repassado ao backend.
+Cada opção do seletor corresponde a um formato final: vídeo completo (mp4,
+mkv, webm, mov), GIF animado (convertido a partir do vídeo baixado) ou apenas
+a faixa de áudio (mp3, wav, m4a, opus, flac). O módulo é puro (sem widgets): a
+janela exibe os rótulos e o trabalhador consome tipo/extensão para escolher a
+função de download/conversão e o formato repassado ao backend.
 """
 
 from __future__ import annotations
@@ -13,9 +13,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # Tipos de mídia reconhecidos pelo trabalhador (selecionam a função de
-# download correspondente: baixar_midia ou baixar_midia_apenas_audio).
+# download correspondente: baixar_midia, baixar_midia_apenas_audio ou a
+# conversão do vídeo baixado em GIF animado).
 TIPO_VIDEO = "video"
 TIPO_AUDIO = "audio"
+TIPO_GIF = "gif"
 
 
 @dataclass(frozen=True)
@@ -25,8 +27,9 @@ class FormatoMidia:
 
     Atributos:
         rotulo (str): Texto exibido no seletor (ex.: "Apenas Áudio (WAV)").
-        tipo (str): "video" (mídia completa) ou "audio" (apenas a faixa de áudio).
-        extensao (str): Formato final do arquivo (ex.: "mp4", "wav").
+        tipo (str): "video" (mídia completa), "audio" (apenas a faixa de áudio)
+            ou "gif" (vídeo convertido em GIF animado).
+        extensao (str): Formato final do arquivo (ex.: "mp4", "wav", "gif").
     """
 
     rotulo: str
@@ -41,6 +44,7 @@ FORMATOS: tuple[FormatoMidia, ...] = (
     FormatoMidia("Vídeo Completo (MKV)", TIPO_VIDEO, "mkv"),
     FormatoMidia("Vídeo Completo (WEBM)", TIPO_VIDEO, "webm"),
     FormatoMidia("Vídeo Completo (MOV)", TIPO_VIDEO, "mov"),
+    FormatoMidia("GIF Animado (WhatsApp)", TIPO_GIF, "gif"),
     FormatoMidia("Apenas Áudio (MP3)", TIPO_AUDIO, "mp3"),
     FormatoMidia("Apenas Áudio (WAV)", TIPO_AUDIO, "wav"),
     FormatoMidia("Apenas Áudio (M4A)", TIPO_AUDIO, "m4a"),

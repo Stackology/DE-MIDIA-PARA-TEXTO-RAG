@@ -62,25 +62,28 @@ python main.py --gui     # flag explícita para a mesma janela
 ```
 
 - **Barra superior**: menu sanduíche (☰) com o ambiente detectado (motor,
-  GPU/CPU, modelo, versões) e atalhos para as pastas do projeto; seletor do
-  tipo de download — **Vídeo Completo** (MP4/MKV/WEBM/MOV) ou **Apenas Áudio**
+  GPU/CPU, modelo, versões), atalhos de acesso rápido às pastas de saída
+  (**Transcrições** e **Mídias**) e seletor do tipo de mídia — **Vídeo
+  Completo** (MP4/MKV/WEBM/MOV), **GIF Animado (WhatsApp)** ou **Apenas Áudio**
   (MP3/WAV/M4A/OPUS/FLAC).
 - **Barra de entradas**: URL da mídia, seletor de **idioma de destino da
-  tradução** (menu fechado: os dois primeiros itens são **Português → Inglês**
-  e **Inglês → Português**; abaixo vêm a detecção automática e as demais
-  línguas suportadas) e o botão **Processar Mídia**.
-- **Progresso**: durante a execução o botão dá lugar a uma **barra de
-  progresso** no mesmo espaço, com percentual e a etapa corrente (baixando →
-  carregando o motor → transcrevendo original → traduzindo → concluído); as
-  entradas ficam bloqueadas até o término.
+  tradução** (menu fechado contendo idiomas puros; o idioma original da mídia é
+  detectado automaticamente pelo software) e o botão **Processar Mídia**.
+- **Progresso**: durante a execução, o botão permanece visível (desabilitado) e
+  uma **barra de progresso** dedicada aparece com percentual e a etapa corrente
+  (baixando → carregando o motor → transcrevendo original → traduzindo →
+  concluído); as entradas ficam bloqueadas até o término.
 - **Corpo em duas colunas**: *Transcrição Original* (sempre no idioma
   detectado no áudio) e *Tradução Direta* (texto no idioma de destino
-  escolhido). Sem destino (opção **Automático**), o painel direito apenas
-  explica como escolher.
-- Downloads vão para `./temp_downloads`, transcrições para `./transcricoes` e
-  traduções para `./traducoes` (mesma convenção do `converter.sh`); um rodapé
-  de status acompanha o andamento (baixando → transcrevendo → traduzindo →
-  concluído).
+  escolhido).
+- Downloads vão para `./temp_downloads`, transcrições para `./transcricoes`,
+  traduções para `./traducoes` e GIFs para `./midias` (mesma convenção do
+  `converter.sh`); um rodapé de status acompanha o andamento (baixando →
+  transcrevendo → traduzindo → concluído).
+- **GIF Animado (WhatsApp)**: baixa o vídeo em MP4 e converte cada mídia em
+  `./midias/<titulo>.gif` com o FPS original, largura de 320 px (Lanczos) e
+  paleta otimizada (`palettegen`/`paletteuse`). O modo GIF não transcreve nem
+  traduz — o corpo exibe o relatório dos arquivos gerados.
 - **Tradução local em duas passagens**: o Whisper transcreve o original com
   detecção automática e, em seguida, gera o texto no idioma de destino. Para
   **inglês** usa a tarefa nativa de tradução (`translate`); para os demais
@@ -249,11 +252,13 @@ media_para_texto/
 │   ├── trabalhador.py   # Ponte com o backend: pipeline em fio separado (callbacks)
 │   ├── formatos.py      # Catálogo do seletor de tipo de mídia
 │   ├── idiomas.py       # Catálogo do seletor de idioma/destino
+│   ├── pastas.py        # Abertura segura das pastas de saída no sistema
 │   └── janela.py        # Widgets e layout (rascunho do projeto)
 ├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
 ├── extracao/        # Mídias no disco + FFmpeg/ffprobe
 │   ├── descoberta.py    # Varredura de pastas e validação de extensões
 │   ├── audio.py         # FFmpeg: WAV mono 16 kHz pcm_s16le
+│   ├── gif.py           # FFmpeg: vídeo -> GIF 320 px com palettegen/paletteuse
 │   └── inspecao.py      # ffprobe: duração e detecção de fluxo de vídeo
 ├── transcricao/     # Motores STT plugáveis
 │   ├── base.py          # Contratos: Segmento, ResultadoTranscricao, MotorTranscricao
@@ -281,6 +286,8 @@ Onde estender (receita para futuras adições):
   parâmetro ao `gui/trabalhador.py` (que consome o backend — a GUI nunca
   reimplementa pipeline);
 - **Novo formato de download** (formato/cookies/auth): `download.py`;
+- **Nova conversão de mídia** (GIF, recorte, compressão): `extracao/gif.py`
+  (mesmo padrão de subprocess do FFmpeg) e um novo tipo em `gui/formatos.py`;
 - **Nova sonda de mídia** (resolução, codecs): `extracao/inspecao.py`;
 - **Novo motor STT**: implemente os contratos de `transcricao/base.py` e
   registre em `transcricao/fabrica.py`;
@@ -354,16 +361,17 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-155 testes organizados espelhando os módulos (um arquivo
+219 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
-real gerado nos próprios testes), sonda de fluxo de vídeo, queima real de
-legendas (vídeo de teste gerado nos testes), opções e erros do downloader
-yt-dlp (inclusive o modo apenas áudio), parser SRT do whisper.cpp, regras da
-fábrica de motores, validações da CLI (flags, origens e mensagens de
-terminal) e o pipeline completo com motor simulado — que também valida o
-contrato de plugabilidade de novos motores.
+real gerado nos próprios testes), conversão real de vídeo em GIF (320 px,
+paleta e FPS preservado), abertura de pastas por plataforma, sonda de fluxo de
+vídeo, queima real de legendas (vídeo de teste gerado nos testes), opções e
+erros do downloader yt-dlp (inclusive o modo apenas áudio), parser SRT do
+whisper.cpp, regras da fábrica de motores, validações da CLI (flags, origens e
+mensagens de terminal) e o pipeline completo com motor simulado — que também
+valida o contrato de plugabilidade de novos motores.
 
 A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend

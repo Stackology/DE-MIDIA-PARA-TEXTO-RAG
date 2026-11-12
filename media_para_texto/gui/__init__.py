@@ -6,9 +6,10 @@ backend (download, hardware, transcrição, saída) através de
 gui.trabalhador, que executa todo o trabalho pesado em um fio separado.
 
 Módulos:
-    despacho   -> decide entre GUI e CLI no ponto de entrada;
+    despacho    -> decide entre GUI e CLI no ponto de entrada;
     trabalhador -> ponte com o backend (fio de segundo plano, callbacks);
-    janela     -> widgets e layout (customtkinter), rascunho do projeto.
+    pastas      -> abertura segura das pastas de saída no sistema;
+    janela      -> widgets e layout (customtkinter), rascunho do projeto.
 """
 
 from media_para_texto.gui.despacho import deve_abrir_interface_grafica

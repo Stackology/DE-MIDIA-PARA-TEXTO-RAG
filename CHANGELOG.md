@@ -4,6 +4,40 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.4.0] — 2026-11-12
+
+### Adicionado
+
+- **Conversão de vídeo em GIF animado (GUI)**: nova opção **GIF Animado
+  (WhatsApp)** no seletor de tipo de mídia. O vídeo é baixado em MP4 e
+  convertido via FFmpeg em duas passagens (`palettegen`/`paletteuse`),
+  mantendo o **FPS original** e reduzindo a largura para **320 px** com
+  Lanczos; os `.gif` são gravados em `./midias`. O modo GIF não transcreve nem
+  traduz (um GIF não tem áudio) — o corpo exibe o relatório dos arquivos
+  gerados.
+- **Atalhos de pasta na GUI**: botões **📁 Transcrições** e **📁 Mídias** na
+  barra superior abrem as pastas de saída no gerenciador de arquivos nativo.
+  A abertura multiplataforma (`os.startfile` / `open` / `xdg-open`) vive em
+  `gui/pastas.py`, com criação da pasta e erro amigável quando o comando
+  nativo não está disponível.
+- **Backend isolado**: `extracao/gif.py` expõe `converter_para_gif()` pela
+  fachada do domínio, com validação de largura e mensagens claras para FFmpeg
+  ausente ou falha de conversão.
+
+### Alterado
+
+- **Seletor de idioma puro na GUI**: a opção "Automático" e os pares foram
+  removidos do menu de tradução — o seletor exibe apenas os idiomas puros
+  disponíveis para destino, enquanto o idioma do áudio é detectado
+  intrinsecamente no processamento inicial.
+- **Separação do botão de processar e da barra de progresso**: o botão
+  "Processar Mídia" agora é estritamente um botão (permanece visível no lugar,
+  apenas desabilitado durante o processamento) e a barra de progresso aparece
+  em uma linha dedicada apenas durante a execução.
+- O seletor de mídia da GUI agora distingue `video`, `audio` e `gif`; o
+  trabalhador roteia o modo GIF sem tocar no pipeline de transcrição,
+  download existente ou na CLI.
+
 ## [2.3.0] — 2026-11-11
 
 ### Adicionado
@@ -17,8 +51,8 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
   passagens, e a barra de progresso mostra as etapas (original → tradução).
 - **Pasta `traducoes/`**: os `.md`/`.srt` da segunda passagem são gravados
   ali (título `# Tradução — ...`), sem tocar em `transcricoes/`.
-- **Aviso no painel direito** quando não há tradução: destino **Automático**,
-  idioma detectado igual ao destino ou falha ao carregar o motor de tradução.
+- **Aviso no painel direito** quando não há tradução: idioma detectado
+  igual ao destino ou falha ao carregar o motor de tradução.
 
 ### Corrigido
 

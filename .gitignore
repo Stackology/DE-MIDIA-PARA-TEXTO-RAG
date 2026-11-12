@@ -23,6 +23,7 @@
 *.3gp
 *.3g2
 *.ogv
+*.gif
 
 # ---------------------------------------------------------------------------
 # Mídias de áudio — todas as extensões suportadas pelo projeto
@@ -56,6 +57,9 @@
 # Pasta de destino dos downloads de --url (o conteúdo já está coberto pelas
 # extensões acima; ignorar a pasta evita entradas vazias no histórico).
 temp_downloads/
+
+# Saída do modo "GIF Animado (WhatsApp)" da GUI.
+midias/
 
 # ---------------------------------------------------------------------------
 # Ambientes virtuais e artefatos de build Python

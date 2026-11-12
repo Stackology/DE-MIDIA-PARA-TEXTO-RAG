@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from media_para_texto.download import ErroDownload
+from media_para_texto.extracao import ErroConversaoGif
 from media_para_texto.gui import trabalhador
 from media_para_texto.gui.formatos import FORMATO_PADRAO, FormatoMidia, formato_por_rotulo
 from media_para_texto.gui.trabalhador import (
@@ -32,6 +33,7 @@ from media_para_texto.transcricao import ErroMotor
 FORMATO_MP3 = formato_por_rotulo("Apenas Áudio (MP3)")
 FORMATO_WAV = formato_por_rotulo("Apenas Áudio (WAV)")
 FORMATO_MKV = formato_por_rotulo("Vídeo Completo (MKV)")
+FORMATO_GIF = formato_por_rotulo("GIF Animado (WhatsApp)")
 
 
 class TestValidarIdioma(unittest.TestCase):
@@ -430,6 +432,72 @@ class TestExecucaoPipeline(unittest.TestCase):
         self.assertIn("Tradução indisponível", resultado.aviso_traducao)
         self.assertIn("modelo de tradução ausente", resultado.aviso_traducao)
         self.assertTrue(dubles.motores[0].fechado)
+
+    def test_modo_gif_baixa_video_e_converte_sem_transcrever(self):
+        pasta_midias = self.raiz / "midias"
+        execucao = ExecucaoPipeline(
+            url="https://exemplo.com/video",
+            idioma=None,
+            idioma_traducao="pt",
+            formato=FORMATO_GIF,
+            ao_progresso=self.progressos.append,
+            ao_concluir=self.conclusoes.append,
+            ao_falhar=self.falhas.append,
+            ao_avanco=lambda fracao, mensagem: self.avancos.append(
+                (fracao, mensagem)
+            ),
+        )
+        with mock.patch.object(
+            trabalhador, "PASTA_MIDIAS", pasta_midias
+        ), mock.patch.object(
+            trabalhador, "baixar_midia", return_value=[self.midia]
+        ) as baixar, mock.patch.object(
+            trabalhador, "converter_para_gif"
+        ) as converter, mock.patch.object(
+            trabalhador, "criar_motor"
+        ) as motor:
+            execucao.executar()
+
+        # O vídeo é baixado em mp4 (formato de entrada da conversão) e o
+        # motor de transcrição nunca é tocado no modo GIF.
+        baixar.assert_called_once()
+        self.assertEqual(baixar.call_args.kwargs["formato_video"], "mp4")
+        converter.assert_called_once_with(
+            self.midia, pasta_midias / "video.gif"
+        )
+        motor.assert_not_called()
+        self.assertEqual(self.falhas, [])
+        resultado = self.conclusoes[0]
+        self.assertEqual(
+            resultado.caminhos_midias, [pasta_midias / "video.gif"]
+        )
+        self.assertIsNone(resultado.texto_traducao)
+        self.assertIn("GIF(s) gerado(s)", resultado.texto_original)
+        self.assertEqual(self.avancos[-1][0], 1.0)
+
+    def test_modo_gif_reporta_falha_de_conversao(self):
+        execucao = ExecucaoPipeline(
+            url="https://exemplo.com/video",
+            idioma=None,
+            formato=FORMATO_GIF,
+            ao_progresso=self.progressos.append,
+            ao_concluir=self.conclusoes.append,
+            ao_falhar=self.falhas.append,
+        )
+        with mock.patch.object(
+            trabalhador, "PASTA_MIDIAS", self.raiz / "midias"
+        ), mock.patch.object(
+            trabalhador, "baixar_midia", return_value=[self.midia]
+        ), mock.patch.object(
+            trabalhador,
+            "converter_para_gif",
+            side_effect=ErroConversaoGif("ffmpeg falhou"),
+        ):
+            execucao.executar()
+
+        self.assertEqual(len(self.falhas), 1)
+        self.assertIn("ffmpeg falhou", self.falhas[0])
+        self.assertEqual(self.conclusoes, [])
 
     def _executar_e_coletar(self) -> None:
         """Executa a execução padrão (setUp) sem dublar o download."""

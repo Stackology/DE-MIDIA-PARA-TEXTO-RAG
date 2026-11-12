@@ -31,7 +31,8 @@ from media_para_texto.download import (
     baixar_midia,
     baixar_midia_apenas_audio,
 )
-from media_para_texto.gui.formatos import TIPO_AUDIO, FormatoMidia
+from media_para_texto.extracao import ErroConversaoGif, converter_para_gif
+from media_para_texto.gui.formatos import TIPO_AUDIO, TIPO_GIF, FormatoMidia
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, processar_arquivo
 from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
@@ -41,6 +42,8 @@ from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
 PASTA_TRANSCRICOES = Path("transcricoes")
 # Segunda saída da GUI: os .md/.srt com o texto no idioma de destino.
 PASTA_TRADUCOES = Path("traducoes")
+# Saída do modo GIF: os .gif convertidos a partir do vídeo baixado.
+PASTA_MIDIAS = Path("midias")
 
 # Faixas da barra de progresso (fração de 0 a 1 por etapa do pipeline):
 # download até 35%, carga do motor até 40%, transcrição/tradução até 95% e o
@@ -50,6 +53,8 @@ FIM_MOTOR = 0.40
 FIM_TRANSCRICAO = 0.95
 #: Fim da passagem original quando há tradução (metade da faixa de transcrição).
 FIM_ORIGINAL_COM_TRADUCAO = (FIM_MOTOR + FIM_TRANSCRICAO) / 2
+#: Fim da conversão no modo GIF (o restante fica para a mensagem final).
+FIM_CONVERSAO_GIF = 0.98
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,7 @@ class ResultadoExecucao:
         caminhos_traducao (list[Path]): .md de tradução gravados.
         aviso_traducao (str | None): Explicação quando a tradução não pôde ser
             gerada (ex.: motor indisponível), exibida no painel direito.
+        caminhos_midias (list[Path]): .gif gerados no modo "GIF Animado".
     """
 
     texto_original: str
@@ -72,6 +78,7 @@ class ResultadoExecucao:
     caminhos_originais: list[Path] = field(default_factory=list)
     caminhos_traducao: list[Path] = field(default_factory=list)
     aviso_traducao: str | None = None
+    caminhos_midias: list[Path] = field(default_factory=list)
 
 
 class ErroEntradaInvalida(ValueError):
@@ -200,6 +207,9 @@ class ExecucaoPipeline:
         except ErroMotor as exc:
             self._ao_falhar(f"Erro de configuração do motor: {exc}")
             return
+        except ErroConversaoGif as exc:
+            self._ao_falhar(f"Falha na conversão para GIF: {exc}")
+            return
         except OSError as exc:
             self._ao_falhar(f"Falha de leitura/gravação: {exc}")
             return
@@ -221,6 +231,11 @@ class ExecucaoPipeline:
                 e mensagens de erro por mídia — vazia quando todas são
                 processadas.
         """
+        # O modo GIF é uma conversão de mídia: baixa o vídeo e gera o .gif,
+        # sem passar pelo motor de transcrição (um GIF não tem áudio).
+        if self._formato.tipo == TIPO_GIF:
+            return self._processar_gif()
+
         mensagem_download = "Baixando mídia..."
         self._ao_progresso(mensagem_download)
         self._informar_avanco(0.0, mensagem_download)
@@ -319,6 +334,79 @@ class ExecucaoPipeline:
                 aviso_traducao=aviso_traducao,
             ),
             erros,
+        )
+
+    def _processar_gif(self) -> tuple[ResultadoExecucao, list[str]]:
+        """
+        Baixa o vídeo e converte cada mídia em GIF animado otimizado.
+
+        O download reutiliza a mesma função da transcrição (baixar_midia) e
+        mantém o vídeo original em 'temp_downloads'; os .gif são gravados em
+        'midias'. A conversão roda no fio de trabalho, nunca na interface.
+
+        Returns:
+            tuple[ResultadoExecucao, list[str]]: Resultado com os caminhos dos
+                GIFs e mensagens de erro por mídia (vazia em caso de sucesso).
+        """
+        mensagem = "Baixando vídeo para conversão em GIF..."
+        self._ao_progresso(mensagem)
+        self._informar_avanco(0.0, mensagem)
+        midias = baixar_midia(
+            self._url,
+            PASTA_DOWNLOADS,
+            formato_video="mp4",
+            ao_progresso=self._ao_baixar,
+        )
+        mensagem = f"{len(midias)} vídeo(s) baixado(s); convertendo para GIF..."
+        self._ao_progresso(mensagem)
+        self._informar_avanco(FIM_DOWNLOAD, mensagem)
+
+        try:
+            PASTA_MIDIAS.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ErroConversaoGif(
+                f"Pasta de saída inacessível: '{PASTA_MIDIAS}' ({exc})"
+            ) from exc
+
+        caminhos: list[Path] = []
+        erros: list[str] = []
+        total = len(midias)
+        faixa = (FIM_CONVERSAO_GIF - FIM_DOWNLOAD) / max(total, 1)
+        for indice, midia in enumerate(midias, start=1):
+            mensagem = f"Convertendo para GIF ({indice}/{total}): {midia.name}"
+            self._ao_progresso(mensagem)
+            inicio = FIM_DOWNLOAD + (indice - 1) * faixa
+            self._informar_avanco(inicio, mensagem)
+            destino = PASTA_MIDIAS / f"{midia.stem}.gif"
+            try:
+                converter_para_gif(midia, destino)
+            except ErroConversaoGif as exc:
+                erros.append(f"{midia.name}: {exc}")
+                continue
+            caminhos.append(destino)
+        self._informar_avanco(1.0, "Concluído.")
+
+        if erros:
+            return (
+                ResultadoExecucao(
+                    texto_original="",
+                    texto_traducao=None,
+                    caminhos_midias=caminhos,
+                ),
+                erros,
+            )
+
+        relatorio = (
+            f"GIF(s) gerado(s) em '{PASTA_MIDIAS}':\n"
+            + "\n".join(f"- {caminho.name}" for caminho in caminhos)
+        )
+        return (
+            ResultadoExecucao(
+                texto_original=relatorio,
+                texto_traducao=None,
+                caminhos_midias=caminhos,
+            ),
+            [],
         )
 
     def _traduzir(

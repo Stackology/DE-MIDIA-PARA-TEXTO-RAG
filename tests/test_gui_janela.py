@@ -128,31 +128,52 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertEqual(self.app.btn_processar.cget("state"), "normal")
 
     def test_layout_do_rascunho(self):
-        # Seletores com todas as opções, idioma/direção padrão (PT -> EN) e
+        # Seletores com todas as opções, idioma padrão (Português) e
         # textos de espera nas caixas do corpo.
         self.assertEqual(self.app.tipo_midia_var.get(), "Vídeo Completo (MP4)")
         valores = self.app.dropdown_midia.cget("values")
         self.assertIn("Vídeo Completo (MP4)", valores)
         self.assertIn("Vídeo Completo (MKV)", valores)
+        self.assertIn("GIF Animado (WhatsApp)", valores)
         self.assertIn("Apenas Áudio (MP3)", valores)
         self.assertIn("Apenas Áudio (WAV)", valores)
         self.assertIn("Apenas Áudio (FLAC)", valores)
-        self.assertEqual(self.app.idioma_var.get(), "Português → Inglês")
+        self.assertEqual(self.app.idioma_var.get(), "Português")
         valores_idioma = self.app.combo_idioma.cget("values")
-        self.assertEqual(valores_idioma[0], "Português → Inglês")
-        self.assertEqual(valores_idioma[1], "Inglês → Português")
-        self.assertIn("Automático (detectar idioma)", valores_idioma)
+        self.assertEqual(valores_idioma[0], "Português")
+        self.assertEqual(valores_idioma[1], "Inglês")
+        self.assertNotIn("Automático (detectar idioma)", valores_idioma)
         self.assertIn("Espanhol", valores_idioma)
         self.assertIn("Aguardando execução", self.app.txt_transcricao.get("0.0", "end"))
         self.assertIn("Aguardando execução", self.app.txt_traducao.get("0.0", "end"))
         self.assertIn(
-            "Direção selecionada: Português → Inglês",
+            "Idioma de destino: Português (pt)",
             self.app.txt_traducao.get("0.0", "end"),
         )
         self.assertEqual(self.app.lbl_status.cget("text"), "Pronto.")
-        # A barra de progresso começa oculta (o botão ocupa o lugar).
+        # A barra de progresso começa oculta e o botão de processamento visível.
         self.assertFalse(self.app.barra_progresso.grid_info())
         self.assertTrue(self.app.btn_processar.grid_info())
+        # Atalhos de acesso rápido às pastas de saída ficam na barra superior.
+        self.assertTrue(self.app.btn_pasta_transcricoes.grid_info())
+        self.assertTrue(self.app.btn_pasta_midias.grid_info())
+
+    def test_atalhos_de_pasta_abrem_as_pastas_de_saida(self):
+        from media_para_texto.gui.trabalhador import (
+            PASTA_MIDIAS,
+            PASTA_TRANSCRICOES,
+        )
+
+        with mock.patch(
+            "media_para_texto.gui.janela.abrir_pasta"
+        ) as utilitario:
+            self.app.btn_pasta_transcricoes.invoke()
+            self.app.btn_pasta_midias.invoke()
+
+        self.assertEqual(
+            [chamada.args[0] for chamada in utilitario.call_args_list],
+            [PASTA_TRANSCRICOES, PASTA_MIDIAS],
+        )
 
     def test_url_vazia_alerta_e_nao_inicia_execucao(self):
         with mock.patch(
@@ -187,13 +208,13 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertEqual(nomeados["url"], "https://youtu.be/x")
         # A transcrição original é automática; o seletor define o destino.
         self.assertIsNone(nomeados["idioma"])
-        self.assertEqual(nomeados["idioma_traducao"], "en")
+        self.assertEqual(nomeados["idioma_traducao"], "pt")
         self.assertEqual(nomeados["formato"].rotulo, "Vídeo Completo (MP4)")
         self.assertEqual(nomeados["formato"].extensao, "mp4")
         execucao_falsa.iniciar.assert_called_once()
-        # O botão deu lugar à barra de progresso.
+        # O botão permanece visível (desabilitado) e a barra de progresso aparece.
         self.assertEqual(self.app.btn_processar.cget("state"), "disabled")
-        self.assertFalse(self.app.btn_processar.grid_info())
+        self.assertTrue(self.app.btn_processar.grid_info())
         self.assertTrue(self.app.barra_progresso.grid_info())
 
     def test_seletor_apenas_audio_marca_so_audio(self):
@@ -207,6 +228,18 @@ class TestJanelaPrincipal(unittest.TestCase):
         formato = fabrica.call_args.kwargs["formato"]
         self.assertEqual(formato.tipo, "audio")
         self.assertEqual(formato.extensao, "wav")
+
+    def test_seletor_gif_marca_formato_gif(self):
+        self.app.entry_url.insert(0, "https://youtu.be/x")
+        self.app.tipo_midia_var.set("GIF Animado (WhatsApp)")
+        with mock.patch(
+            "media_para_texto.gui.janela.ExecucaoPipeline",
+            return_value=mock.MagicMock(),
+        ) as fabrica:
+            self.app.executar_pipeline()
+        formato = fabrica.call_args.kwargs["formato"]
+        self.assertEqual(formato.tipo, "gif")
+        self.assertEqual(formato.extensao, "gif")
 
     def test_conclusao_preenche_a_transcricao(self):
         self.app._ao_concluir(
@@ -239,8 +272,8 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertIn("transcrição", status)
         self.assertIn("tradução", status)
 
-    def test_painel_de_traducao_acompanha_a_direcao_selecionada(self):
-        self.app.idioma_var.set("Inglês → Português")
+    def test_painel_de_traducao_acompanha_o_idioma_selecionado(self):
+        self.app.idioma_var.set("Inglês")
         self.app._ao_concluir(
             ResultadoExecucao(
                 texto_original="[00:00] Hi.",
@@ -249,7 +282,7 @@ class TestJanelaPrincipal(unittest.TestCase):
             )
         )
         texto = self.app.txt_traducao.get("0.0", "end")
-        self.assertIn("Direção selecionada: Inglês → Português", texto)
+        self.assertIn("Idioma de destino: Inglês (en)", texto)
 
     def test_painel_de_traducao_sem_direcao_para_idioma_unico(self):
         self.app.idioma_var.set("Espanhol")
@@ -264,11 +297,13 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertNotIn("Direção selecionada", texto)
         self.assertIn("Idioma de destino: Espanhol (es)", texto)
 
-    def test_barra_de_progresso_substitui_o_botao(self):
+    def test_barra_de_progresso_separada_do_botao(self):
         self.app._definir_em_execucao(True)
-        self.assertFalse(self.app.btn_processar.grid_info())
-        self.assertTrue(self.app.barra_progresso.grid_info())
+        # O botão permanece no grid mas desabilitado.
+        self.assertTrue(self.app.btn_processar.grid_info())
         self.assertEqual(self.app.btn_processar.cget("state"), "disabled")
+        # A barra de progresso surge separada.
+        self.assertTrue(self.app.barra_progresso.grid_info())
         self.assertEqual(self.app.entry_url.cget("state"), "disabled")
         self.assertEqual(self.app.combo_idioma.cget("state"), "disabled")
         self.assertEqual(self.app.dropdown_midia.cget("state"), "disabled")
@@ -286,6 +321,65 @@ class TestJanelaPrincipal(unittest.TestCase):
         self.assertEqual(self.app.combo_idioma.cget("state"), "readonly")
         self.assertEqual(self.app.dropdown_midia.cget("state"), "readonly")
         self.assertEqual(self.app.lbl_progresso.cget("text"), "0%")
+
+    def test_ao_trocar_idioma_atualiza_painel_de_espera(self):
+        self.app.idioma_var.set("Alemão")
+        self.app._ao_trocar_idioma()
+        texto = self.app.txt_traducao.get("0.0", "end")
+        self.assertIn("Idioma de destino: Alemão (de)", texto)
+        self.assertIn("Aguardando execução", texto)
+
+    def test_abrir_menu_avancado_abre_toplevel_com_atalhos(self):
+        self.app.abrir_menu_avancado()
+        self.assertIsNotNone(self.app._janela_menu)
+        self.assertTrue(self.app._janela_menu.winfo_exists())
+        self.assertEqual(self.app._janela_menu.title(), "Configurações avançadas")
+
+        # Segundo clique foca na mesma janela sem recriar
+        primeira_janela = self.app._janela_menu
+        self.app.abrir_menu_avancado()
+        self.assertIs(self.app._janela_menu, primeira_janela)
+
+    def test_conclusao_do_modo_gif_mostra_relatorio(self):
+        self.app._ao_concluir(
+            ResultadoExecucao(
+                texto_original="GIF(s) gerado(s) em 'midias':\n- video.gif",
+                texto_traducao=None,
+                caminhos_midias=[Path("midias/video.gif")],
+            )
+        )
+        self.assertIn("video.gif", self.app.txt_transcricao.get("0.0", "end"))
+        self.assertIn("Modo GIF", self.app.txt_traducao.get("0.0", "end"))
+        self.assertIn("GIF", self.app.lbl_status.cget("text"))
+        self.assertEqual(self.app.btn_processar.cget("state"), "normal")
+
+    def test_abrir_pasta_delega_ao_utilitario(self):
+        pasta = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(pasta, ignore_errors=True))
+
+        with mock.patch(
+            "media_para_texto.gui.janela.abrir_pasta"
+        ) as utilitario:
+            self.app._abrir_pasta(pasta)
+
+        utilitario.assert_called_once_with(pasta)
+
+    def test_abrir_pasta_em_erro_exibe_dialogo_com_caminho(self):
+        from media_para_texto.gui.pastas import ErroAberturaPasta
+
+        pasta = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(pasta, ignore_errors=True))
+
+        with mock.patch(
+            "media_para_texto.gui.janela.abrir_pasta",
+            side_effect=ErroAberturaPasta(f"não abriu '{pasta}'"),
+        ), mock.patch(
+            "media_para_texto.gui.janela.messagebox.showinfo"
+        ) as showinfo:
+            self.app._abrir_pasta(pasta)
+
+        showinfo.assert_called_once()
+        self.assertIn(str(pasta), showinfo.call_args.args[1])
 
 
 @unittest.skipUnless(GUI_DISPONIVEL, "Tk/customtkinter ou display indisponíveis")

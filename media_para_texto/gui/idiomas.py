@@ -1,12 +1,10 @@
 """
-Opções do seletor de idioma/direção de tradução da interface gráfica.
+Opções do seletor de idioma de destino da tradução na interface gráfica.
 
-As duas primeiras opções são os pares bidirecionais português <-> inglês
-(origem e destino da tradução); em seguida vem a detecção automática e as
-demais línguas suportadas pelo motor Whisper. Em todas as opções o que
-importa para o pipeline é o **destino**: a transcrição original é sempre
-detectada automaticamente e a tradução é gerada para esse idioma. O módulo é
-puro (sem widgets): a janela exibe os rótulos e o trabalhador consome apenas
+O seletor lista apenas línguas puras: a origem não é escolhida porque o
+idioma da mídia é detectado automaticamente na primeira passagem do pipeline.
+Cada opção representa, portanto, somente o **destino** da tradução — o módulo
+é puro (sem widgets): a janela exibe os rótulos e o trabalhador consome apenas
 o código ISO do destino.
 """
 
@@ -16,53 +14,34 @@ from dataclasses import dataclass
 
 from media_para_texto.utils import nome_idioma
 
-# Texto do painel de tradução quando nenhum destino foi escolhido.
-TEXTO_TRADUCAO_RESERVADA = (
-    "Selecione um idioma de destino no seletor (ex.: Português → Inglês) "
-    "para gerar a tradução direta."
-)
-
 
 @dataclass(frozen=True)
 class OpcaoIdioma:
     """
-    Opção do seletor de idioma/direção.
+    Opção do seletor de idioma de destino.
 
     Atributos:
-        rotulo (str): Texto exibido no seletor (ex.: "Português → Inglês").
-        codigo (str | None): Código ISO forçado no motor de transcrição; None
-            deixa o Whisper detectar o idioma automaticamente.
-        direcao (tuple[str, str] | None): Par (origem, destino) quando a opção
-            expressa uma direção de tradução; None nas opções de idioma único.
+        rotulo (str): Texto exibido no seletor (ex.: "Português").
+        codigo (str): Código ISO do idioma de destino da tradução.
     """
 
     rotulo: str
-    codigo: str | None
-    direcao: tuple[str, str] | None = None
+    codigo: str
 
     @property
-    def destino(self) -> str | None:
+    def destino(self) -> str:
         """
         Código ISO do idioma de destino da tradução.
 
-        Nos pares é o segundo idioma (ex.: "en" em "Português → Inglês"); nas
-        opções de idioma único é o próprio código. None em "Automático".
-
         Returns:
-            str | None: Código ISO do destino, ou None quando não há destino.
+            str: Código ISO do destino (ex.: "pt").
         """
-        if self.direcao is not None:
-            return self.direcao[1]
         return self.codigo
 
 
-#: Pares bidirecionais exibidos no topo (requisito do rascunho do projeto).
-_PARES: tuple[OpcaoIdioma, ...] = (
-    OpcaoIdioma("Português → Inglês", "pt", ("pt", "en")),
-    OpcaoIdioma("Inglês → Português", "en", ("en", "pt")),
-)
-
-#: Demais línguas suportadas pelo Whisper (código ISO -> nome em português).
+#: Línguas suportadas pelo Whisper (código ISO -> nome em português). A ordem
+#: é a de exibição no seletor; as duas primeiras são as mais usadas no fluxo
+#: do projeto (português e inglês).
 _LINGUAS: tuple[tuple[str, str], ...] = (
     ("pt", "Português"),
     ("en", "Inglês"),
@@ -117,14 +96,12 @@ _LINGUAS: tuple[tuple[str, str], ...] = (
     ("ka", "Georgiano"),
 )
 
-#: Opções na ordem exibida: pares, detecção automática e demais línguas.
-OPCOES_IDIOMA: tuple[OpcaoIdioma, ...] = (
-    *_PARES,
-    OpcaoIdioma("Automático (detectar idioma)", None),
-    *(OpcaoIdioma(nome, codigo) for codigo, nome in _LINGUAS),
+#: Opções na ordem exibida: apenas línguas puras, sem pares nem detecção.
+OPCOES_IDIOMA: tuple[OpcaoIdioma, ...] = tuple(
+    OpcaoIdioma(nome, codigo) for codigo, nome in _LINGUAS
 )
 
-#: Opção inicial: primeiro par do requisito (português -> inglês).
+#: Opção inicial: português (destino mais comum do fluxo do projeto).
 OPCAO_IDIOMA_PADRAO = OPCOES_IDIOMA[0]
 
 
@@ -133,7 +110,7 @@ def opcao_por_rotulo(rotulo: str) -> OpcaoIdioma:
     Resolve a opção do seletor a partir do rótulo exibido.
 
     Args:
-        rotulo (str): Texto da opção (ex.: "Inglês → Português").
+        rotulo (str): Texto da opção (ex.: "Português").
 
     Returns:
         OpcaoIdioma: Opção correspondente.
@@ -163,18 +140,11 @@ def texto_painel_traducao(
         str: Texto do painel — destino escolhido e o que aparecerá após o
             processamento.
     """
-    if opcao.destino is None:
-        texto = TEXTO_TRADUCAO_RESERVADA
-    else:
-        nome = nome_idioma(opcao.destino)
-        if opcao.direcao is not None:
-            cabecalho = f"Direção selecionada: {opcao.rotulo}"
-        else:
-            cabecalho = f"Idioma de destino: {nome} ({opcao.destino})"
-        texto = (
-            f"{cabecalho}\n\n"
-            f"(A tradução para {nome} aparecerá aqui após o processamento.)"
-        )
+    nome = nome_idioma(opcao.destino)
+    texto = (
+        f"Idioma de destino: {nome} ({opcao.destino})\n\n"
+        f"(A tradução para {nome} aparecerá aqui após o processamento.)"
+    )
     if aguardando:
         texto = f"[Aguardando execução...]\n{texto}"
     if nota:

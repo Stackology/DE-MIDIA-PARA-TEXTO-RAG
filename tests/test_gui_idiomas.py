@@ -1,8 +1,9 @@
 """
-Testes do catálogo de idiomas/direções da GUI (gui.idiomas).
+Testes do catálogo de idiomas de destino da tradução na GUI (gui.idiomas).
 
-Módulo puro (sem widgets): valida a ordem exigida (pares PT<->EN primeiro,
-demais línguas abaixo), a resolução do rótulo e o texto do painel de tradução.
+Módulo puro (sem widgets): valida a lista de idiomas puros suportados
+(com Português e Inglês no topo), a resolução do rótulo e o texto do
+painel de tradução.
 """
 
 import unittest
@@ -17,41 +18,32 @@ from media_para_texto.gui.idiomas import (
 
 
 class TestCatalogoDeIdiomas(unittest.TestCase):
-    """Verifica o catálogo de opções do seletor de idioma/direção."""
+    """Verifica o catálogo de opções do seletor de idioma de destino."""
 
-    def test_primeiras_opcoes_sao_os_pares_portugues_ingles(self):
-        self.assertEqual(OPCOES_IDIOMA[0].rotulo, "Português → Inglês")
-        self.assertEqual(OPCOES_IDIOMA[1].rotulo, "Inglês → Português")
-
-    def test_pares_definem_origem_e_destino(self):
-        self.assertEqual(OPCOES_IDIOMA[0].direcao, ("pt", "en"))
+    def test_primeiras_opcoes_sao_portugues_e_ingles(self):
+        self.assertEqual(OPCOES_IDIOMA[0].rotulo, "Português")
         self.assertEqual(OPCOES_IDIOMA[0].codigo, "pt")
-        self.assertEqual(OPCOES_IDIOMA[0].destino, "en")
-        self.assertEqual(OPCOES_IDIOMA[1].direcao, ("en", "pt"))
+        self.assertEqual(OPCOES_IDIOMA[0].destino, "pt")
+        self.assertEqual(OPCOES_IDIOMA[1].rotulo, "Inglês")
         self.assertEqual(OPCOES_IDIOMA[1].codigo, "en")
-        self.assertEqual(OPCOES_IDIOMA[1].destino, "pt")
+        self.assertEqual(OPCOES_IDIOMA[1].destino, "en")
 
-    def test_padrao_e_portugues_para_ingles(self):
+    def test_padrao_e_portugues(self):
         self.assertIs(OPCAO_IDIOMA_PADRAO, OPCOES_IDIOMA[0])
 
-    def test_auto_detecta_sem_forcar_idioma(self):
-        opcao = opcao_por_rotulo("Automático (detectar idioma)")
-        self.assertIsNone(opcao.codigo)
-        self.assertIsNone(opcao.direcao)
-        self.assertIsNone(opcao.destino)
-
-    def test_demais_linguas_vem_depois_dos_pares(self):
+    def test_apenas_linguas_puras_sem_pares_nem_deteccao(self):
         rotulos = [opcao.rotulo for opcao in OPCOES_IDIOMA]
-        indice_espanhol = rotulos.index("Espanhol")
-        self.assertGreater(indice_espanhol, 1)
-        self.assertIn("Inglês", rotulos)
+        self.assertNotIn("Automático (detectar idioma)", rotulos)
+        self.assertNotIn("Português → Inglês", rotulos)
+        self.assertNotIn("Inglês → Português", rotulos)
+        self.assertIn("Espanhol", rotulos)
+        self.assertIn("Alemão", rotulos)
+        self.assertIn("Francês", rotulos)
         self.assertIn("Japonês", rotulos)
-        self.assertIn("Português", rotulos)
 
-    def test_linguas_unicas_definem_o_destino_da_traducao(self):
+    def test_opcao_define_o_destino_da_traducao(self):
         opcao = opcao_por_rotulo("Espanhol")
         self.assertEqual(opcao.codigo, "es")
-        self.assertIsNone(opcao.direcao)
         self.assertEqual(opcao.destino, "es")
 
     def test_rotulos_sao_unicos(self):
@@ -63,30 +55,18 @@ class TestCatalogoDeIdiomas(unittest.TestCase):
             opcao_por_rotulo("Klingon")
         self.assertIn("desconhecido", str(contexto.exception))
 
-    def test_painel_mostra_a_direcao_selecionada(self):
-        texto = texto_painel_traducao(OpcaoIdioma("Inglês → Português", "en", ("en", "pt")))
-        self.assertIn("Direção selecionada: Inglês → Português", texto)
-        self.assertIn("Aguardando execução", texto)
-
-    def test_painel_sem_direcao_para_idioma_unico(self):
+    def test_painel_mostra_o_idioma_de_destino(self):
         texto = texto_painel_traducao(OpcaoIdioma("Espanhol", "es"))
-        self.assertNotIn("Direção selecionada", texto)
-        self.assertIn("Aguardando execução", texto)
         self.assertIn("Idioma de destino: Espanhol (es)", texto)
-
-    def test_painel_de_auto_pede_um_destino(self):
-        texto = texto_painel_traducao(
-            OpcaoIdioma("Automático (detectar idioma)", None)
-        )
         self.assertIn("Aguardando execução", texto)
-        self.assertIn("Selecione um idioma de destino", texto)
+        self.assertIn("A tradução para Espanhol aparecerá aqui", texto)
 
     def test_nota_e_anexada_ao_painel(self):
         texto = texto_painel_traducao(
-            OpcaoIdioma("Inglês → Português", "en", ("en", "pt")),
+            OpcaoIdioma("Inglês", "en"),
             nota="Tradução indisponível: modelo ausente."
         )
-        self.assertIn("Direção selecionada: Inglês → Português", texto)
+        self.assertIn("Idioma de destino: Inglês (en)", texto)
         self.assertIn("Tradução indisponível: modelo ausente.", texto)
 
 

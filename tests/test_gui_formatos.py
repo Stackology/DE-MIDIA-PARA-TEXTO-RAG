@@ -11,6 +11,7 @@ from media_para_texto.gui.formatos import (
     FORMATO_PADRAO,
     FORMATOS,
     TIPO_AUDIO,
+    TIPO_GIF,
     TIPO_VIDEO,
     FormatoMidia,
     formato_por_rotulo,
@@ -32,9 +33,14 @@ class TestCatalogoDeFormatos(unittest.TestCase):
         self.assertIn("Apenas Áudio (FLAC)", rotulos)
         self.assertIn("Vídeo Completo (MKV)", rotulos)
 
-    def test_catalogo_cobre_video_e_audio(self):
+    def test_catalogo_cobre_video_audio_e_gif(self):
         tipos = {formato.tipo for formato in FORMATOS}
-        self.assertEqual(tipos, {TIPO_VIDEO, TIPO_AUDIO})
+        self.assertEqual(tipos, {TIPO_VIDEO, TIPO_AUDIO, TIPO_GIF})
+
+    def test_gif_animado_para_whatsapp(self):
+        formato = formato_por_rotulo("GIF Animado (WhatsApp)")
+        self.assertEqual(formato.tipo, TIPO_GIF)
+        self.assertEqual(formato.extensao, "gif")
 
     def test_rotulos_sao_unicos(self):
         rotulos = [formato.rotulo for formato in FORMATOS]

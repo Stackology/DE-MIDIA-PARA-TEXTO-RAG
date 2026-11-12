@@ -2,16 +2,18 @@
 Janela principal da interface gráfica (customtkinter).
 
 Layout conforme o rascunho do projeto:
-    - barra superior: botão de menu sanduíche (configurações avançadas) à
-      esquerda e seletor do tipo de mídia a baixar (vídeo completo em
-      MP4/MKV/WEBM/MOV ou apenas áudio em MP3/WAV/M4A/OPUS/FLAC) à direita;
-    - barra de entradas: URL da mídia, seletor de idioma/direção de tradução
-      (os dois primeiros pares são português <-> inglês) e o botão de ação
-      destacado "Processar Mídia" — que, durante a execução, dá lugar a uma
-      barra de progresso com percentual, para o usuário acompanhar cada etapa;
+    - barra superior: botão de menu sanduíche (configurações avançadas) e
+      atalhos para as pastas de saída à esquerda, e seletor do tipo de mídia
+      (vídeo em MP4/MKV/WEBM/MOV, GIF animado para WhatsApp ou apenas áudio
+      em MP3/WAV/M4A/OPUS/FLAC) à direita;
+    - barra de entradas: URL da mídia, seletor de idioma de destino da
+      tradução (apenas idiomas puros: a transcrição original detecta o
+      idioma do áudio automaticamente), botão "Processar Mídia" e uma barra
+      de progresso separada com percentual que surge durante o processamento;
     - corpo em duas colunas: "Transcrição Original" (esquerda, sempre no
       idioma detectado) e "Tradução Direta" (direita, no idioma de destino
-      escolhido no seletor; sem destino, o painel explica como escolher).
+      escolhido no seletor). No modo "GIF Animado", o corpo exibe o relatório
+      dos .gif gerados em 'midias' (não há transcrição nem tradução).
 
 Todo o processamento pesado roda em um fio separado (gui.trabalhador); como
 o tkinter não admite acesso concorrente aos widgets (nem agendamento via
@@ -25,7 +27,6 @@ e a janela pode ser fechada no meio do processamento sem propagar erros.
 from __future__ import annotations
 
 import queue
-import subprocess
 import threading
 import tkinter
 from pathlib import Path
@@ -48,7 +49,9 @@ from media_para_texto.gui.idiomas import (
     opcao_por_rotulo,
     texto_painel_traducao,
 )
+from media_para_texto.gui.pastas import ErroAberturaPasta, abrir_pasta
 from media_para_texto.gui.trabalhador import (
+    PASTA_MIDIAS,
     PASTA_TRADUCOES,
     PASTA_TRANSCRICOES,
     ExecucaoPipeline,
@@ -108,6 +111,8 @@ class AppConversorMidia(ctk.CTk):
 
         # Execução corrente (quando o pipeline está rodando em segundo plano).
         self._execucao: ExecucaoPipeline | None = None
+        # Janela secundária do menu de configurações/sanduíche (se aberta).
+        self._janela_menu: ctk.CTkToplevel | None = None
 
         # ---------------------------------------------------------
         # 1. BARRA SUPERIOR (Menu Sanduíche + Seletor de Mídia)
@@ -127,8 +132,35 @@ class AppConversorMidia(ctk.CTk):
         )
         self.btn_menu.grid(row=0, column=0, sticky="w")
 
-        # Seletor de Tipo de Mídia (vídeo completo ou apenas áudio, em vários
-        # formatos: MP4/MKV/WEBM/MOV e MP3/WAV/M4A/OPUS/FLAC).
+        # Atalhos de acesso rápido às pastas de saída: transcrições e mídias
+        # (GIFs). A abertura é delegada ao utilitário gui.pastas, que usa o
+        # comando nativo da plataforma sem bloquear a interface.
+        self.frame_atalhos = ctk.CTkFrame(self.frame_topo, fg_color="transparent")
+        self.frame_atalhos.grid(row=0, column=1, sticky="w", padx=(10, 10))
+        self.btn_pasta_transcricoes = ctk.CTkButton(
+            self.frame_atalhos,
+            text="📁 Transcrições",
+            width=125,
+            height=28,
+            fg_color="#333333",
+            hover_color="#444444",
+            command=lambda: self._abrir_pasta(PASTA_TRANSCRICOES),
+        )
+        self.btn_pasta_transcricoes.grid(row=0, column=0)
+        self.btn_pasta_midias = ctk.CTkButton(
+            self.frame_atalhos,
+            text="📁 Mídias",
+            width=100,
+            height=28,
+            fg_color="#333333",
+            hover_color="#444444",
+            command=lambda: self._abrir_pasta(PASTA_MIDIAS),
+        )
+        self.btn_pasta_midias.grid(row=0, column=1, padx=(6, 0))
+
+        # Seletor de Tipo de Mídia (vídeo completo, GIF animado ou apenas
+        # áudio, em vários formatos: MP4/MKV/WEBM/MOV, GIF e MP3/WAV/M4A/
+        # OPUS/FLAC).
         self.tipo_midia_var = tkinter.StringVar(value=FORMATO_PADRAO.rotulo)
         self.dropdown_midia = ctk.CTkComboBox(
             self.frame_topo,
@@ -154,8 +186,8 @@ class AppConversorMidia(ctk.CTk):
         )
         self.entry_url.grid(row=0, column=0, sticky="ew", padx=(0, 10))
 
-        # Seletor de Idioma/Direção (menu fechado: os dois primeiros itens são
-        # os pares português <-> inglês; abaixo vêm as demais línguas).
+        # Seletor de Idioma de Destino da Tradução (menu fechado com idiomas
+        # puros: o idioma da mídia original é detectado automaticamente).
         self.idioma_var = tkinter.StringVar(value=OPCAO_IDIOMA_PADRAO.rotulo)
         self.combo_idioma = ctk.CTkComboBox(
             self.frame_input,
@@ -164,11 +196,12 @@ class AppConversorMidia(ctk.CTk):
             width=210,
             height=35,
             state="readonly",
+            command=self._ao_trocar_idioma,
         )
         self.combo_idioma.grid(row=0, column=1, padx=(0, 10))
 
-        # Botão de processamento principal (dá lugar à barra de progresso
-        # durante a execução — mesmo espaço do grid).
+        # Botão de processamento principal (somente botão, separado da
+        # barra de progresso; permanece visível durante toda a execução).
         self.btn_processar = ctk.CTkButton(
             self.frame_input,
             text="Processar Mídia",
@@ -180,16 +213,16 @@ class AppConversorMidia(ctk.CTk):
         )
         self.btn_processar.grid(row=0, column=2)
 
-        # Barra de progresso com o percentual desenhado por cima: ocupa a
-        # célula do botão enquanto o pipeline roda (grid_remove/grid alternam
-        # os dois). Começa oculta.
+        # Barra de progresso separada do botão: aparece durante o processamento
+        # na linha 1 do frame de entrada, ocupando toda a largura. Começa oculta.
         self.barra_progresso = ctk.CTkProgressBar(
-            self.frame_input, width=150, height=35, corner_radius=6
+            self.frame_input, height=18, corner_radius=6
         )
         self.barra_progresso.set(0.0)
         self.lbl_progresso = ctk.CTkLabel(
             self.barra_progresso,
             text="0%",
+            font=ctk.CTkFont(size=11, weight="bold"),
             text_color=("black", "white"),
             fg_color="transparent",
         )
@@ -297,6 +330,10 @@ class AppConversorMidia(ctk.CTk):
                     funcao(*argumentos, **nomeados)
             except tkinter.TclError:
                 pass  # Widget destruído entre o agendamento e a execução.
+            except Exception:
+                # Blindagem contra erros inesperados em callbacks agendados:
+                # garante que a bomba continue ativa e não congele a interface.
+                pass
         try:
             self.after(INTERVALO_ATUALIZACOES_MS, self._bombear_fila)
         except tkinter.TclError:
@@ -357,7 +394,12 @@ class AppConversorMidia(ctk.CTk):
 
     def _ao_concluir(self, resultado: ResultadoExecucao) -> None:
         """
-        Exibe a transcrição original e a tradução (chamado no fio da interface).
+        Exibe o resultado da execução (chamado no fio da interface).
+
+        No fluxo de transcrição, preenche a caixa esquerda com o original e a
+        direita com a tradução (ou o aviso de indisponibilidade). No modo GIF,
+        a caixa esquerda mostra o relatório dos arquivos gerados e a direita
+        explica que não houve transcrição/tradução.
 
         Args:
             resultado (ResultadoExecucao): Textos e caminhos gerados pelo
@@ -369,6 +411,12 @@ class AppConversorMidia(ctk.CTk):
         self.txt_traducao.delete("0.0", "end")
         if resultado.texto_traducao is not None:
             self.txt_traducao.insert("0.0", resultado.texto_traducao)
+        elif resultado.caminhos_midias:
+            self.txt_traducao.insert(
+                "0.0",
+                "Modo GIF: conversão concluída.\n\n"
+                "Nenhuma transcrição ou tradução foi gerada.",
+            )
         else:
             self.txt_traducao.insert(
                 "0.0",
@@ -377,30 +425,52 @@ class AppConversorMidia(ctk.CTk):
                 ),
             )
 
-        resumo = (
-            f"{len(resultado.caminhos_originais)} transcrição(ões) em "
-            f"'{PASTA_TRANSCRICOES}'"
-        )
-        if resultado.caminhos_traducao:
-            resumo += (
-                f" e {len(resultado.caminhos_traducao)} tradução(ões) em "
-                f"'{PASTA_TRADUCOES}'"
+        if resultado.caminhos_midias:
+            self._definir_status(
+                f"Concluído: {len(resultado.caminhos_midias)} GIF(s) em "
+                f"'{PASTA_MIDIAS}'."
             )
-        self._definir_status(f"Concluído: {resumo}.")
+        else:
+            resumo = (
+                f"{len(resultado.caminhos_originais)} transcrição(ões) em "
+                f"'{PASTA_TRANSCRICOES}'"
+            )
+            if resultado.caminhos_traducao:
+                resumo += (
+                    f" e {len(resultado.caminhos_traducao)} tradução(ões) em "
+                    f"'{PASTA_TRADUCOES}'"
+                )
+            self._definir_status(f"Concluído: {resumo}.")
         self._definir_em_execucao(False)
+
+    def _ao_trocar_idioma(self, _escolha: str | None = None) -> None:
+        """
+        Atualiza o painel de tradução quando o usuário altera a seleção.
+
+        Se ainda estiver no estado de espera (sem transcrição concluída),
+        o texto de espera é atualizado para exibir o novo idioma de destino.
+        """
+        if self._execucao is not None and self._execucao.em_execucao:
+            return
+        conteudo = self.txt_traducao.get("0.0", "end").strip()
+        if not conteudo or "[Aguardando execução...]" in conteudo:
+            self.txt_traducao.delete("0.0", "end")
+            self.txt_traducao.insert(
+                "0.0", self._texto_painel_traducao_atual(aguardando=True)
+            )
 
     def _texto_painel_traducao_atual(
         self, nota: str | None = None, aguardando: bool = True
     ) -> str:
         """
-        Monta o texto do painel de tradução para a direção selecionada.
+        Monta o texto do painel de tradução para a opção selecionada.
 
         Args:
             nota (str | None): Aviso adicional a exibir no painel.
             aguardando (bool): True antes da execução; False após concluir.
 
         Returns:
-            str: Aviso do painel (com a direção escolhida, quando houver).
+            str: Aviso do painel (com o destino escolhido).
         """
         try:
             opcao = opcao_por_rotulo(self.idioma_var.get())
@@ -423,28 +493,27 @@ class AppConversorMidia(ctk.CTk):
 
     def _definir_em_execucao(self, em_execucao: bool) -> None:
         """
-        Alterna entre o botão e a barra de progresso no mesmo espaço da tela.
+        Alterna o estado de processamento da interface.
 
-        Durante a execução, o botão "Processar Mídia" dá lugar à barra de
-        progresso (mesma célula do grid) e as entradas ficam bloqueadas para
-        evitar edições no meio do processamento. Ao terminar, o botão volta
-        ao lugar e os controles são reabilitados.
+        O botão de processamento é mantido como botão independente (apenas
+        desabilitado durante a execução). A barra de progresso aparece em uma
+        linha própria durante o processamento e é ocultada ao término.
 
         Args:
-            em_execucao (bool): True mostra a barra e bloqueia os controles;
-                False restaura o botão e as entradas.
+            em_execucao (bool): True exibe a barra e desabilita os controles;
+                False oculta a barra e reabilita o botão e as entradas.
         """
         if em_execucao:
-            self.btn_processar.configure(text="Processando...", state="disabled")
-            self.btn_processar.grid_remove()
-            self.barra_progresso.grid(row=0, column=2)
+            self.btn_processar.configure(state="disabled")
+            self.barra_progresso.grid(
+                row=1, column=0, columnspan=3, sticky="ew", pady=(10, 0)
+            )
             self._atualizar_progresso(0.0, "Iniciando...")
         else:
             self.barra_progresso.grid_remove()
             self.barra_progresso.set(0.0)
             self.lbl_progresso.configure(text="0%")
-            self.btn_processar.grid()
-            self.btn_processar.configure(text="Processar Mídia", state="normal")
+            self.btn_processar.configure(state="normal")
         self._definir_controles_ativos(not em_execucao)
 
     def _definir_controles_ativos(self, ativo: bool) -> None:
@@ -493,6 +562,11 @@ class AppConversorMidia(ctk.CTk):
             )
             if not prosseguir:
                 return
+        if self._janela_menu is not None and self._janela_menu.winfo_exists():
+            try:
+                self._janela_menu.destroy()
+            except Exception:
+                pass
         self.destroy()
 
     # ------------------------------------------------------------------
@@ -500,16 +574,26 @@ class AppConversorMidia(ctk.CTk):
     # ------------------------------------------------------------------
 
     def abrir_menu_avancado(self) -> None:
-        """Abre o painel do menu sanduíche: ambiente detectado e atalhos.
-
-        As opções finas de hardware/quantização estão reservadas para versões
-        futuras (rascunho do projeto); hoje o painel informa o ambiente que o
-        programa detectou automaticamente e abre as pastas de trabalho.
         """
+        Abre a janela secundária do menu sanduíche (CTkToplevel).
+
+        Exibe o resumo do ambiente detectado (GPU/CPU, motor e quantização)
+        e oferece botões de acesso rápido para abrir diretamente no gerenciador
+        de arquivos do sistema as pastas de saída do projeto (transcrições,
+        vídeos temporários e traduções).
+
+        Se a janela já estiver aberta, traz para o primeiro plano.
+        """
+        if self._janela_menu is not None and self._janela_menu.winfo_exists():
+            self._janela_menu.lift()
+            self._janela_menu.focus_set()
+            return
+
         menu = ctk.CTkToplevel(self)
+        self._janela_menu = menu
         menu.title("Configurações avançadas")
-        menu.geometry("470x400")
-        menu.minsize(430, 340)
+        menu.geometry("470x440")
+        menu.minsize(430, 360)
         menu.transient(self)
         menu.lift()
 
@@ -546,19 +630,30 @@ class AppConversorMidia(ctk.CTk):
             daemon=True,
         ).start()
 
+        # Botão 1: Transcrições
         ctk.CTkButton(
             menu,
-            text="Abrir pasta de transcrições",
+            text="Abrir Pasta de Transcrições",
             command=lambda: self._abrir_pasta(PASTA_TRANSCRICOES),
-        ).pack(padx=24, pady=(10, 6), fill="x")
+        ).pack(padx=24, pady=(12, 6), fill="x")
 
+        # Botão 2: Vídeos/Temporários
         ctk.CTkButton(
             menu,
-            text="Abrir pasta de downloads (temp_downloads)",
+            text="Abrir Pasta de Vídeos/Temporários",
             fg_color="#333333",
             hover_color="#444444",
             command=lambda: self._abrir_pasta(PASTA_DOWNLOADS),
-        ).pack(padx=24, pady=(0, 8), fill="x")
+        ).pack(padx=24, pady=(0, 6), fill="x")
+
+        # Botão 3: Traduções
+        ctk.CTkButton(
+            menu,
+            text="Abrir Pasta de Traduções",
+            fg_color="#333333",
+            hover_color="#444444",
+            command=lambda: self._abrir_pasta(PASTA_TRADUCOES),
+        ).pack(padx=24, pady=(0, 12), fill="x")
 
     def _preencher_informacoes_ambiente(self, rotulo: ctk.CTkLabel) -> None:
         """
@@ -580,14 +675,16 @@ class AppConversorMidia(ctk.CTk):
 
     def _abrir_pasta(self, pasta: Path) -> None:
         """
-        Abre uma pasta do projeto no gerenciador de arquivos do sistema.
+        Abre uma pasta de saída no gerenciador de arquivos nativo.
+
+        A lógica multiplataforma vive em gui.pastas (os.startfile no Windows,
+        "open" no macOS e "xdg-open" no Linux). Se a abertura falhar, exibe o
+        caminho absoluto em um diálogo para o usuário localizar a pasta.
 
         Args:
-            pasta (Path): Pasta a abrir (criada quando não existir).
+            pasta (Path): Pasta a abrir (criada automaticamente se não existir).
         """
         try:
-            pasta.mkdir(parents=True, exist_ok=True)
-            subprocess.Popen(["xdg-open", str(pasta)])
-        except OSError:
-            # Sem gerenciador integrado disponível: exibe o caminho absoluto.
-            messagebox.showinfo("Caminho da pasta", str(pasta.resolve()))
+            abrir_pasta(pasta)
+        except ErroAberturaPasta as exc:
+            messagebox.showinfo("Caminho da pasta", str(exc))
