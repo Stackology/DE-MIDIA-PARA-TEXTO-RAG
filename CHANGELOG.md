@@ -4,6 +4,56 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.6.0] — 2026-11-12
+
+### Adicionado
+
+- **Painel de configurações avançadas interativo (GUI)**: a janela "Configurações
+  avançadas" (☰ Menu) virou um painel com abas (`CTkTabview`):
+  - **Ambiente**: resumo do hardware detectado (GPU/CPU, VRAM, núcleos) e botão
+    "Atualizar detecção" — a varredura continua rodando em um fio separado e a
+    atualização volta ao fio da interface pelo `_agendar`;
+  - **Motor**: seletores de motor (`auto`, `faster-whisper`, `whisper.cpp`),
+    dispositivo (`auto`, `cuda`, `cpu`), precisão de cálculo (`default`,
+    `float16`, `int8_float16`, `int8`, `float32`), modelo (`auto`, `tiny`,
+    `base`, `small`, `medium`, `large-v3`) e núcleos da CPU;
+  - **Pastas**: os atalhos de saída (Transcrições, Vídeos/Temporários e
+    Traduções), agora criados pela mesma fábrica (`gui/botoes.py`) usada pela
+    barra superior.
+- **Parâmetros finos de hardware no pipeline**: as escolhas do painel viram
+  `OpcoesMotor` (`media_para_texto/configuracao.py`) e chegam ao
+  `criar_motor` nas duas passagens (original e tradução) — sem alterar a
+  lógica do backend.
+- **Persistência das escolhas**: as preferências são gravadas em JSON no
+  diretório de configuração do usuário (XDG, `%APPDATA%` ou "Application
+  Support") e recarregadas ao abrir a interface.
+- **Integração com a CLI**: a nova flag `--preferencias` reaproveita as
+  escolhas salvas pela interface (flags explícitas têm prioridade) e o rodapé
+  do painel mostra o comando de terminal equivalente à configuração atual.
+- **Indicador de configuração** na barra superior da interface: mostra, em
+  resumo, o motor/dispositivo/precisão em uso.
+
+### Corrigido
+
+- **Cursor e menus suspensos na GUI**: os seletores de tipo de mídia, idioma e
+  do painel avançado deixaram de usar `CTkComboBox`/`CTkOptionMenu`, cujo popup
+  recorre ao `tkinter.Menu` nativo (`tk_popup`) e podia inverter ou prender o
+  cursor no Linux. O novo `gui/dropdown.py` (`SeletorOpcoes`) usa apenas
+  `CTkToplevel` + `CTkScrollableFrame` + `CTkButton`, com lista rolável,
+  seleção atual destacada, fechamento por seleção, Escape ou clique fora e
+  posicionamento dentro da área virtual da tela. A API pública (`get`, `set`,
+  `configure`, `cget`) foi mantida, então o restante da janela não mudou.
+- **Atalhos de pasta consolidados**: os botões da barra superior e do painel
+  passam pelo mesmo construtor, que delega a abertura ao utilitário
+  multiplataforma `gui/pastas.abrir_pasta` (`os.startfile` / `open` /
+  `xdg-open`) e exibe o caminho absoluto quando o comando nativo falha.
+
+### Testes
+
+- Novos casos para o painel avançado, os catálogos de opções, a persistência
+  das preferências, a integração com a CLI e o seletor suspenso moderno. A
+  suíte agora tem 302 testes.
+
 ## [2.5.0] — 2026-11-12
 
 ### Adicionado

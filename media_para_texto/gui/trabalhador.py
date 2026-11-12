@@ -15,6 +15,10 @@ Fluxo em duas passagens (a tradução é opcional):
        texto no idioma escolhido -> .md em 'traducoes' (caixa "Tradução
        Direta"). O destino "en" usa a tarefa nativa de tradução do Whisper;
        os demais usam a transcrição forçada no idioma de destino.
+
+As escolhas de hardware do painel avançado (motor, dispositivo, precisão de
+cálculo, modelo e núcleos da CPU) chegam aqui como ConfiguracaoAvancada e são
+traduzidas em OpcoesMotor — os mesmos parâmetros aceidos pela CLI.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from media_para_texto.cli.coleta import PASTA_DOWNLOADS, normalizar_idioma
+from media_para_texto.configuracao import ConfiguracaoAvancada
 from media_para_texto.download import (
     ErroDownload,
     baixar_midia,
@@ -35,7 +40,7 @@ from media_para_texto.extracao import ErroConversaoGif, converter_para_gif
 from media_para_texto.gui.formatos import TIPO_AUDIO, TIPO_GIF, FormatoMidia
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, processar_arquivo
-from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
+from media_para_texto.transcricao import ErroMotor, criar_motor
 
 # Pasta padrão de saída da GUI (mesma convenção do fluxo entrada/transcricoes
 # do converter.sh); downloads seguem para a pasta da CLI (temp_downloads).
@@ -141,6 +146,7 @@ class ExecucaoPipeline:
         ao_falhar: Callable[[str], None],
         ao_avanco: Callable[[float, str], None] | None = None,
         idioma_traducao: str | None = None,
+        configuracao: ConfiguracaoAvancada | None = None,
     ) -> None:
         """
         Configura a execução (o trabalho só começa em iniciar()/executar()).
@@ -156,6 +162,9 @@ class ExecucaoPipeline:
             ao_avanco (Callable[[float, str], None] | None): Fração + etapa.
             idioma_traducao (str | None): Destino da tradução; None desliga a
                 segunda passagem e deixa o painel direito reservado.
+            configuracao (ConfiguracaoAvancada | None): Escolhas de motor,
+                dispositivo, precisão, modelo e núcleos da CPU (painel
+                avançado). None usa a configuração padrão (tudo automático).
         """
         self._url = url
         self._idioma = idioma
@@ -165,6 +174,7 @@ class ExecucaoPipeline:
         self._ao_falhar = ao_falhar
         self._ao_avanco = ao_avanco
         self._idioma_traducao = idioma_traducao
+        self._configuracao = configuracao or ConfiguracaoAvancada()
         self._fio: threading.Thread | None = None
         # Última fração de download repassada (evita inundar a interface com
         # as dezenas de hooks por segundo do yt-dlp).
@@ -273,7 +283,9 @@ class ExecucaoPipeline:
         self._ao_progresso("Detectando hardware e carregando o motor de transcrição...")
         self._informar_avanco(FIM_DOWNLOAD, "Carregando o motor de transcrição...")
         ambiente = detectar_ambiente()
-        motor = criar_motor(OpcoesMotor(idioma=self._idioma), ambiente)
+        motor = criar_motor(
+            self._configuracao.para_opcoes_motor(self._idioma), ambiente
+        )
         self._informar_avanco(FIM_MOTOR, "Transcrevendo...")
 
         # A GUI sempre reprocessa o que o usuário mandar: um .md antigo não
@@ -454,8 +466,8 @@ class ExecucaoPipeline:
         )
         try:
             motor = criar_motor(
-                OpcoesMotor(
-                    idioma=alvo,
+                self._configuracao.para_opcoes_motor(
+                    alvo,
                     tarefa="traduzir" if alvo == "en" else "transcrever",
                 ),
                 detectar_ambiente(),

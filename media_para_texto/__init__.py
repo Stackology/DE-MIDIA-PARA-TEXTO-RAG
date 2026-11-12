@@ -7,6 +7,7 @@ para que aplicações, GUIs e scripts consumam um único ponto de entrada
 
 Organização por domínio (detalhes no README):
     cli/         -> interface de linha de comando;
+    configuracao -> parâmetros finos de motor/dispositivo/precisão;
     download     -> download de mídias por URL (yt-dlp);
     extracao/    -> descoberta, extração de áudio (FFmpeg) e inspeção (ffprobe);
     gui/         -> interface gráfica (customtkinter), camada de visualização;
@@ -14,9 +15,11 @@ Organização por domínio (detalhes no README):
     saida/       -> Markdown, SRT, blocos RAG e gravação de arquivos;
     legenda      -> queima de legendas no vídeo (FFmpeg/libass);
     hardware     -> detecção de GPU/CUDA e CPU;
-    pipeline     -> orquestração do fluxo completo.
+    pipeline     -> orquestração do fluxo completo;
+    preferencias -> persistência das escolhas de hardware do painel avançado.
 """
 
+from media_para_texto.configuracao import ConfiguracaoAvancada
 from media_para_texto.download import (
     ErroDownload,
     baixar_midia,
@@ -45,6 +48,7 @@ from media_para_texto.versao import __versao__
 __all__ = [
     "AmbienteHardware",
     "Bloco",
+    "ConfiguracaoAvancada",
     "ErroDownload",
     "ErroLegenda",
     "MotorTranscricao",

@@ -213,6 +213,15 @@ def montar_parser() -> argparse.ArgumentParser:
         help="Caminho explícito do executável whisper.cpp.",
     )
     diversos.add_argument(
+        "--preferencias",
+        action="store_true",
+        help=(
+            "Usar as preferências salvas pela interface gráfica (motor, "
+            "dispositivo, precisão, modelo e núcleos da CPU). As flags "
+            "informadas na linha de comando têm prioridade."
+        ),
+    )
+    diversos.add_argument(
         "--diagnostico",
         action="store_true",
         help="Exibir o relatório de hardware e sair (sem transcrever).",

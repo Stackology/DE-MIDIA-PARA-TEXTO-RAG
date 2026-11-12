@@ -38,7 +38,22 @@ class TestJanelaPrincipal(unittest.TestCase):
     """Verifica construção do layout e o disparo do pipeline em segundo plano."""
 
     def setUp(self):
+        from media_para_texto.gui import janela as modulo_janela
+        from media_para_texto.configuracao import ConfiguracaoAvancada
         from media_para_texto.gui.janela import AppConversorMidia
+
+        # As preferências reais do usuário ficam isoladas: a janela lê a
+        # configuração padrão e grava em memória durante os testes.
+        patch_leitura = mock.patch.object(
+            modulo_janela,
+            "carregar_preferencias",
+            return_value=ConfiguracaoAvancada(),
+        )
+        patch_leitura.start()
+        self.addCleanup(patch_leitura.stop)
+        patch_gravacao = mock.patch.object(modulo_janela, "salvar_preferencias")
+        self.salvar_preferencias = patch_gravacao.start()
+        self.addCleanup(patch_gravacao.stop)
 
         self.app = AppConversorMidia()
         self.app.update()  # Processa eventos pendentes sem entrar no mainloop.
@@ -157,6 +172,19 @@ class TestJanelaPrincipal(unittest.TestCase):
         # Atalhos de acesso rápido às pastas de saída ficam na barra superior.
         self.assertTrue(self.app.btn_pasta_transcricoes.grid_info())
         self.assertTrue(self.app.btn_pasta_midias.grid_info())
+
+    def test_seletores_usam_dropdown_moderno_sem_menu_nativo(self):
+        from media_para_texto.gui.dropdown import SeletorOpcoes
+
+        self.assertIsInstance(self.app.dropdown_midia, SeletorOpcoes)
+        self.assertIsInstance(self.app.combo_idioma, SeletorOpcoes)
+
+        self.app.dropdown_midia._abrir()
+        self._bombear_eventos(repeticoes=3)
+        popup = self.app.dropdown_midia._popup
+        self.assertIsNotNone(popup)
+        self.assertNotIsInstance(popup, tkinter.Menu)
+        self.app.dropdown_midia._fechar()
 
     def test_atalhos_de_pasta_abrem_as_pastas_de_saida(self):
         from media_para_texto.gui.trabalhador import (
@@ -339,6 +367,95 @@ class TestJanelaPrincipal(unittest.TestCase):
         primeira_janela = self.app._janela_menu
         self.app.abrir_menu_avancado()
         self.assertIs(self.app._janela_menu, primeira_janela)
+
+    def test_menu_avancado_tem_painel_interativo_com_abas(self):
+        self.app.abrir_menu_avancado()
+        self._bombear_eventos(repeticoes=3)
+        painel = self.app._painel_avancado
+        self.assertIsNotNone(painel)
+        # Seletores interativos de motor, dispositivo, precisão e modelo.
+        self.assertEqual(painel.seletor_motor.get(), "Automático (melhor instalado)")
+        self.assertEqual(
+            painel.seletor_dispositivo.get(),
+            "Automático (GPU quando disponível)",
+        )
+        self.assertEqual(
+            painel.seletor_precisao.get(),
+            "Automático (float16 na GPU, int8 na CPU)",
+        )
+        self.assertEqual(
+            painel.seletor_modelo.get(), "Automático (conforme o hardware)"
+        )
+
+    def test_escolha_no_painel_atualiza_a_configuracao_da_janela(self):
+        self.app.abrir_menu_avancado()
+        self._bombear_eventos(repeticoes=3)
+        painel = self.app._painel_avancado
+
+        painel.seletor_dispositivo._selecionar("GPU (CUDA)")
+        self._bombear_eventos(repeticoes=3)
+
+        self.assertEqual(self.app._configuracao.dispositivo, "cuda")
+        self.assertIn("cuda", self.app.lbl_configuracao.cget("text"))
+        # A persistência acontece fora do fio da interface.
+        self.assertTrue(self.salvar_preferencias.called)
+
+    def test_configuracao_avancada_vai_para_o_pipeline(self):
+        from media_para_texto.configuracao import ConfiguracaoAvancada
+
+        self.app._configuracao = ConfiguracaoAvancada(
+            dispositivo="cpu", tipo_computacao="int8", modelo="small"
+        )
+        self.app.entry_url.insert(0, "https://youtu.be/x")
+        with mock.patch(
+            "media_para_texto.gui.janela.ExecucaoPipeline",
+            return_value=mock.MagicMock(),
+        ) as fabrica:
+            self.app.executar_pipeline()
+
+        configuracao = fabrica.call_args.kwargs["configuracao"]
+        self.assertEqual(configuracao.dispositivo, "cpu")
+        self.assertEqual(configuracao.tipo_computacao, "int8")
+        self.assertEqual(configuracao.modelo, "small")
+
+    def test_atalhos_do_menu_avancado_delegam_ao_utilitario(self):
+        import customtkinter as ctk
+
+        from media_para_texto.cli.coleta import PASTA_DOWNLOADS
+        from media_para_texto.gui.trabalhador import (
+            PASTA_TRADUCOES,
+            PASTA_TRANSCRICOES,
+        )
+
+        self.app.abrir_menu_avancado()
+        self._bombear_eventos(repeticoes=3)
+
+        botoes: list[ctk.CTkButton] = []
+
+        def coletar(widget: tkinter.Misc) -> None:
+            for filho in widget.winfo_children():
+                if isinstance(filho, ctk.CTkButton):
+                    botoes.append(filho)
+                coletar(filho)
+
+        coletar(self.app._janela_menu)
+        atalhos = [
+            botao
+            for botao in botoes
+            if str(botao.cget("text")).startswith("Abrir Pasta")
+        ]
+        self.assertEqual(len(atalhos), 3)
+
+        with mock.patch(
+            "media_para_texto.gui.janela.abrir_pasta"
+        ) as utilitario:
+            for botao in atalhos:
+                botao.invoke()
+
+        self.assertEqual(
+            [chamada.args[0] for chamada in utilitario.call_args_list],
+            [PASTA_TRANSCRICOES, PASTA_DOWNLOADS, PASTA_TRADUCOES],
+        )
 
     def test_conclusao_do_modo_gif_mostra_relatorio(self):
         self.app._ao_concluir(

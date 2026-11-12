@@ -13,7 +13,11 @@ Layout conforme o rascunho do projeto:
     - corpo em duas colunas: "Transcrição Original" (esquerda, sempre no
       idioma detectado) e "Tradução Direta" (direita, no idioma de destino
       escolhido no seletor). No modo "GIF Animado", o corpo exibe o relatório
-      dos .gif gerados em 'midias' (não há transcrição nem tradução).
+      dos .gif gerados em 'midias' (não há transcrição nem tradução);
+    - menu sanduíche: painel de configurações avançadas (gui.painel) com abas
+      "Ambiente", "Motor" e "Pastas" — a aba "Motor" permite escolher
+      dispositivo, precisão de cálculo e modelo do motor, e a escolha vale
+      para as execuções seguintes (é repassada ao backend como OpcoesMotor).
 
 Todo o processamento pesado roda em um fio separado (gui.trabalhador); como
 o tkinter não admite acesso concorrente aos widgets (nem agendamento via
@@ -35,9 +39,16 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from media_para_texto.cli.coleta import PASTA_DOWNLOADS
+from media_para_texto.configuracao import ConfiguracaoAvancada
 from media_para_texto.download import versao_ytdlp
 from media_para_texto.hardware import AmbienteHardware, detectar_ambiente
+from media_para_texto.preferencias import (
+    carregar_preferencias,
+    salvar_preferencias,
+)
 from media_para_texto.versao import __versao__
+from media_para_texto.gui.botoes import criar_botoo_pasta
+from media_para_texto.gui.dropdown import SeletorOpcoes
 from media_para_texto.gui.formatos import (
     FORMATOS,
     FORMATO_PADRAO,
@@ -49,6 +60,7 @@ from media_para_texto.gui.idiomas import (
     opcao_por_rotulo,
     texto_painel_traducao,
 )
+from media_para_texto.gui.painel import PainelAvancado
 from media_para_texto.gui.pastas import ErroAberturaPasta, abrir_pasta
 from media_para_texto.gui.trabalhador import (
     PASTA_MIDIAS,
@@ -68,6 +80,13 @@ TEXTO_AGUARDANDO = "[Aguardando execução...]\nO texto transcrito aparecerá aq
 # Intervalo (ms) entre drenagens da fila de atualizações na interface:
 # invisível ao olho humano e suficiente para manter a janela fluida.
 INTERVALO_ATUALIZACOES_MS = 50
+
+#: Atalhos de pasta exibidos na aba "Pastas" do painel avançado.
+PASTAS_MENU: tuple[tuple[str, Path], ...] = (
+    ("Abrir Pasta de Transcrições", PASTA_TRANSCRICOES),
+    ("Abrir Pasta de Vídeos/Temporários", PASTA_DOWNLOADS),
+    ("Abrir Pasta de Traduções", PASTA_TRADUCOES),
+)
 
 
 def _descrever_ambiente(ambiente: AmbienteHardware) -> str:
@@ -113,6 +132,10 @@ class AppConversorMidia(ctk.CTk):
         self._execucao: ExecucaoPipeline | None = None
         # Janela secundária do menu de configurações/sanduíche (se aberta).
         self._janela_menu: ctk.CTkToplevel | None = None
+        # Painel de configurações avançadas (motor, dispositivo, precisão...).
+        self._painel_avancado: PainelAvancado | None = None
+        # Configuração de hardware vigente (carregada das preferências).
+        self._configuracao: ConfiguracaoAvancada = carregar_preferencias()
 
         # ---------------------------------------------------------
         # 1. BARRA SUPERIOR (Menu Sanduíche + Seletor de Mídia)
@@ -133,40 +156,46 @@ class AppConversorMidia(ctk.CTk):
         self.btn_menu.grid(row=0, column=0, sticky="w")
 
         # Atalhos de acesso rápido às pastas de saída: transcrições e mídias
-        # (GIFs). A abertura é delegada ao utilitário gui.pastas, que usa o
-        # comando nativo da plataforma sem bloquear a interface.
+        # (GIFs). Todos passam pelo mesmo construtor, que delega a abertura ao
+        # utilitário gui.pastas (comando nativo da plataforma, sem bloquear).
         self.frame_atalhos = ctk.CTkFrame(self.frame_topo, fg_color="transparent")
         self.frame_atalhos.grid(row=0, column=1, sticky="w", padx=(10, 10))
-        self.btn_pasta_transcricoes = ctk.CTkButton(
+        self.btn_pasta_transcricoes = criar_botoo_pasta(
             self.frame_atalhos,
-            text="📁 Transcrições",
-            width=125,
-            height=28,
-            fg_color="#333333",
-            hover_color="#444444",
-            command=lambda: self._abrir_pasta(PASTA_TRANSCRICOES),
+            "📁 Transcrições",
+            PASTA_TRANSCRICOES,
+            self._abrir_pasta,
+            largura=125,
         )
         self.btn_pasta_transcricoes.grid(row=0, column=0)
-        self.btn_pasta_midias = ctk.CTkButton(
+        self.btn_pasta_midias = criar_botoo_pasta(
             self.frame_atalhos,
-            text="📁 Mídias",
-            width=100,
-            height=28,
-            fg_color="#333333",
-            hover_color="#444444",
-            command=lambda: self._abrir_pasta(PASTA_MIDIAS),
+            "📁 Mídias",
+            PASTA_MIDIAS,
+            self._abrir_pasta,
+            largura=100,
         )
         self.btn_pasta_midias.grid(row=0, column=1, padx=(6, 0))
+
+        # Indicador da configuração de hardware vigente (alterada no painel
+        # sanduíche): mostra, em resumo, o que será usado na próxima execução.
+        self.lbl_configuracao = ctk.CTkLabel(
+            self.frame_atalhos,
+            text=self._configuracao.resumo_curto(),
+            text_color=("gray40", "gray60"),
+        )
+        self.lbl_configuracao.grid(row=0, column=2, padx=(14, 0))
 
         # Seletor de Tipo de Mídia (vídeo completo, GIF animado ou apenas
         # áudio, em vários formatos: MP4/MKV/WEBM/MOV, GIF e MP3/WAV/M4A/
         # OPUS/FLAC).
         self.tipo_midia_var = tkinter.StringVar(value=FORMATO_PADRAO.rotulo)
-        self.dropdown_midia = ctk.CTkComboBox(
+        self.dropdown_midia = SeletorOpcoes(
             self.frame_topo,
             values=[formato.rotulo for formato in FORMATOS],
             variable=self.tipo_midia_var,
             width=220,
+            height=28,
             state="readonly",
         )
         self.dropdown_midia.grid(row=0, column=2, sticky="e")
@@ -189,7 +218,7 @@ class AppConversorMidia(ctk.CTk):
         # Seletor de Idioma de Destino da Tradução (menu fechado com idiomas
         # puros: o idioma da mídia original é detectado automaticamente).
         self.idioma_var = tkinter.StringVar(value=OPCAO_IDIOMA_PADRAO.rotulo)
-        self.combo_idioma = ctk.CTkComboBox(
+        self.combo_idioma = SeletorOpcoes(
             self.frame_input,
             values=[opcao.rotulo for opcao in OPCOES_IDIOMA],
             variable=self.idioma_var,
@@ -381,6 +410,7 @@ class AppConversorMidia(ctk.CTk):
             idioma=None,
             idioma_traducao=opcao_idioma.destino,
             formato=formato,
+            configuracao=self._configuracao,
             ao_progresso=lambda mensagem: self._agendar(self._definir_status, mensagem),
             ao_avanco=lambda fracao, mensagem: self._agendar(
                 self._atualizar_progresso, fracao, mensagem
@@ -562,7 +592,10 @@ class AppConversorMidia(ctk.CTk):
             )
             if not prosseguir:
                 return
-        if self._janela_menu is not None and self._janela_menu.winfo_exists():
+        if self._painel_avancado is not None:
+            self._painel_avancado.destruir()
+            self._painel_avancado = None
+        elif self._janela_menu is not None and self._janela_menu.winfo_exists():
             try:
                 self._janela_menu.destroy()
             except Exception:
@@ -575,103 +608,86 @@ class AppConversorMidia(ctk.CTk):
 
     def abrir_menu_avancado(self) -> None:
         """
-        Abre a janela secundária do menu sanduíche (CTkToplevel).
+        Abre (ou foca) o painel de configurações avançadas.
 
-        Exibe o resumo do ambiente detectado (GPU/CPU, motor e quantização)
-        e oferece botões de acesso rápido para abrir diretamente no gerenciador
-        de arquivos do sistema as pastas de saída do projeto (transcrições,
-        vídeos temporários e traduções).
+        O painel (gui.painel) tem três abas: "Ambiente" (hardware detectado),
+        "Motor" (seletores de motor, dispositivo, precisão, modelo e núcleos
+        da CPU) e "Pastas" (atalhos para as pastas de saída). As escolhas são
+        aplicadas à próxima execução e persistidas em disco.
 
-        Se a janela já estiver aberta, traz para o primeiro plano.
+        Se o painel já estiver aberto, apenas o traz para o primeiro plano.
         """
-        if self._janela_menu is not None and self._janela_menu.winfo_exists():
-            self._janela_menu.lift()
-            self._janela_menu.focus_set()
+        if (
+            self._painel_avancado is not None
+            and self._painel_avancado.janela.winfo_exists()
+        ):
+            self._painel_avancado.janela.lift()
+            self._painel_avancado.janela.focus_set()
             return
 
-        menu = ctk.CTkToplevel(self)
-        self._janela_menu = menu
-        menu.title("Configurações avançadas")
-        menu.geometry("470x440")
-        menu.minsize(430, 360)
-        menu.transient(self)
-        menu.lift()
-
-        ctk.CTkLabel(
-            menu,
-            text="Configurações avançadas",
-            font=ctk.CTkFont(size=16, weight="bold"),
-        ).pack(padx=24, pady=(20, 4), anchor="w")
-
-        ctk.CTkLabel(
-            menu,
-            text=(
-                "Opções finas de hardware e quantização chegarão em versões "
-                "futuras; por enquanto o programa detecta o melhor ambiente "
-                "automaticamente."
-            ),
-            justify="left",
-            wraplength=420,
-            text_color=("gray40", "gray60"),
-        ).pack(padx=24, pady=(0, 10), anchor="w")
-
-        quadro_info = ctk.CTkFrame(menu)
-        quadro_info.pack(padx=24, pady=4, fill="x")
-        rotulo_info = ctk.CTkLabel(
-            quadro_info, text="Detectando ambiente...", justify="left", anchor="w"
+        painel = PainelAvancado(
+            self,
+            configuracao=self._configuracao,
+            ao_mudar=self._ao_mudar_configuracao,
+            ao_detectar=self._detectar_ambiente_painel,
+            ao_abrir_pasta=self._abrir_pasta,
+            pastas=PASTAS_MENU,
+            versao=__versao__,
         )
-        rotulo_info.pack(padx=12, pady=10, fill="x")
+        self._painel_avancado = painel
+        self._janela_menu = painel.janela
+        self._detectar_ambiente_painel()
 
-        # A detecção consulta o driver da GPU e o CTranslate2: roda fora do
-        # fio da interface para não congelar a janela (nem o painel).
+    def _ao_mudar_configuracao(self, configuracao: ConfiguracaoAvancada) -> None:
+        """
+        Aplica a configuração escolhida no painel (memória, tela e disco).
+
+        A gravação em disco acontece em um fio próprio: a interface nunca
+        espera por entrada/saída de disco.
+
+        Args:
+            configuracao (ConfiguracaoAvancada): Configuração escolhida.
+        """
+        self._configuracao = configuracao
+        self.lbl_configuracao.configure(text=configuracao.resumo_curto())
         threading.Thread(
-            target=self._preencher_informacoes_ambiente,
-            args=(rotulo_info,),
+            target=salvar_preferencias,
+            args=(configuracao,),
             daemon=True,
         ).start()
 
-        # Botão 1: Transcrições
-        ctk.CTkButton(
-            menu,
-            text="Abrir Pasta de Transcrições",
-            command=lambda: self._abrir_pasta(PASTA_TRANSCRICOES),
-        ).pack(padx=24, pady=(12, 6), fill="x")
+    def _detectar_ambiente_painel(self) -> None:
+        """Dispara a detecção de hardware (em segundo plano) para o painel."""
+        painel = self._painel_avancado
+        if painel is None:
+            return
+        painel.atualizar_ambiente("Detectando ambiente...")
+        threading.Thread(
+            target=self._preencher_informacoes_ambiente,
+            args=(painel,),
+            daemon=True,
+        ).start()
 
-        # Botão 2: Vídeos/Temporários
-        ctk.CTkButton(
-            menu,
-            text="Abrir Pasta de Vídeos/Temporários",
-            fg_color="#333333",
-            hover_color="#444444",
-            command=lambda: self._abrir_pasta(PASTA_DOWNLOADS),
-        ).pack(padx=24, pady=(0, 6), fill="x")
-
-        # Botão 3: Traduções
-        ctk.CTkButton(
-            menu,
-            text="Abrir Pasta de Traduções",
-            fg_color="#333333",
-            hover_color="#444444",
-            command=lambda: self._abrir_pasta(PASTA_TRADUCOES),
-        ).pack(padx=24, pady=(0, 12), fill="x")
-
-    def _preencher_informacoes_ambiente(self, rotulo: ctk.CTkLabel) -> None:
+    def _preencher_informacoes_ambiente(self, painel: PainelAvancado) -> None:
         """
         Detecta o ambiente em segundo plano e publica o resumo no painel.
 
         Args:
-            rotulo (ctk.CTkLabel): Rótulo do painel a preencher (a atualização
-                é agendada de volta ao fio da interface).
+            painel (PainelAvancado): Painel a preencher (a atualização é
+                agendada de volta ao fio da interface).
         """
         try:
-            resumo = _descrever_ambiente(detectar_ambiente())
+            ambiente = detectar_ambiente()
+            resumo = _descrever_ambiente(ambiente)
         except Exception as exc:  # Painel informativo: falha não derruba a GUI.
+            ambiente = None
             resumo = f"Não foi possível detectar o ambiente: {exc}"
         texto = (
             f"Versão do programa: {__versao__}\n"
-            f"yt-dlp: {versao_ytdlp() or 'não instalado'}\n\n{resumo}"
+            f"yt-dlp: {versao_ytdlp() or 'não instalado'}\n\n{resumo}\n\n"
+            f"Configuração vigente: {self._configuracao.resumo(ambiente)}"
         )
-        self._agendar(rotulo.configure, text=texto)
+        self._agendar(painel.atualizar_ambiente, texto)
 
     def _abrir_pasta(self, pasta: Path) -> None:
         """

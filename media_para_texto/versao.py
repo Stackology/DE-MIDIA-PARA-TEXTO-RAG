@@ -8,4 +8,4 @@ importado por qualquer outro sem risco de dependência circular.
 
 from __future__ import annotations
 
-__versao__ = "2.5.0"
+__versao__ = "2.6.0"

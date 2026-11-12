@@ -7,6 +7,9 @@ gui.trabalhador, que executa todo o trabalho pesado em um fio separado.
 
 Módulos:
     despacho    -> decide entre GUI e CLI no ponto de entrada;
+    botoes      -> botões reutilizáveis (atalhos de pasta);
+    dropdown    -> seletor suspenso moderno (sem menus nativos do Tk);
+    painel      -> painel de configurações avançadas (abas: Ambiente/Motor/Pastas);
     trabalhador -> ponte com o backend (fio de segundo plano, callbacks);
     pastas      -> abertura segura das pastas de saída no sistema;
     janela      -> widgets e layout (customtkinter), rascunho do projeto.

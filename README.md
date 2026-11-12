@@ -64,12 +64,26 @@ python main.py --gui     # flag explícita para a mesma janela
 
 - **Barra superior**: menu sanduíche (☰) com o ambiente detectado (motor,
   GPU/CPU, modelo, versões), atalhos de acesso rápido às pastas de saída
-  (**Transcrições** e **Mídias**) e seletor do tipo de mídia — **Vídeo
-  Completo** (MP4/MKV/WEBM/MOV), **GIF Animado (WhatsApp)** ou **Apenas Áudio**
-  (MP3/WAV/M4A/OPUS/FLAC).
+  (**Transcrições** e **Mídias**), indicador da configuração de hardware em
+  uso e seletor do tipo de mídia — **Vídeo Completo** (MP4/MKV/WEBM/MOV),
+  **GIF Animado (WhatsApp)** ou **Apenas Áudio** (MP3/WAV/M4A/OPUS/FLAC). Os
+  seletores usam uma lista suspensa moderna e rolável (`gui/dropdown.py`), sem
+  os menus nativos do Tk que invertiam o cursor no Linux.
 - **Barra de entradas**: URL da mídia, seletor de **idioma de destino da
   tradução** (menu fechado contendo idiomas puros; o idioma original da mídia é
   detectado automaticamente pelo software) e o botão **Processar Mídia**.
+- **Painel de configurações avançadas (☰ Menu)**: janela com abas —
+  **Ambiente** (hardware detectado e botão "Atualizar detecção", com a varredura
+  sempre em segundo plano), **Motor** (motor, dispositivo, precisão de
+  cálculo, modelo e núcleos da CPU) e **Pastas** (atalhos de saída). As
+  escolhas são aplicadas ao motor na próxima execução, salvas em disco e
+  reaproveitadas pela CLI com `--preferencias`; o rodapé do painel mostra o
+  comando de terminal equivalente.
+- **Atalhos de pastas**: os botões da barra superior e do painel avançado
+  compartilham o mesmo construtor e delegam a abertura ao utilitário
+  multiplataforma `gui/pastas.py` (`os.startfile` / `open` / `xdg-open`), com
+  criação automática da pasta e mensagem com o caminho absoluto quando o
+  comando nativo falha.
 - **Progresso**: durante a execução, o botão permanece visível (desabilitado) e
   uma **barra de progresso** dedicada aparece com percentual e a etapa corrente
   (baixando → carregando o motor → transcrevendo original → traduzindo →
@@ -137,6 +151,10 @@ python main.py --arquivo aula.wav --motor whisper.cpp --modelo ~/modelos/ggml-ba
 
 # Traduzir a fala para inglês em vez de transcrever no idioma original
 python main.py --arquivo reuniao.mp4 --tarefa traduzir
+
+# Reaproveitar as escolhas de hardware salvas pela interface gráfica
+# (as flags explícitas acima têm prioridade sobre as preferências)
+python main.py --arquivo reuniao.mp4 --preferencias
 
 # Ver todas as opções
 python main.py --help
@@ -211,6 +229,14 @@ O motor padrão é o **faster-whisper** (CUDA ou CPU). Se ele não estiver insta
 e o binário do **whisper.cpp** estiver disponível no PATH, o whisper.cpp é usado
 automaticamente — motor C/C++ leve, otimizado para instruções de CPU como AVX2.
 
+A tabela acima é o padrão, mas cada decisão pode ser **ajustada**:
+- na interface gráfica, na aba **Motor** do painel de configurações avançadas
+  (☰ Menu) — motor, dispositivo, precisão de cálculo, modelo e núcleos da CPU;
+- no terminal, com `--motor`, `--dispositivo`, `--tipo-computacao`, `--modelo`
+  e `--threads` (as mesmas opções do painel);
+- com `--preferencias`, que reaproveita na linha de comando as escolhas salvas
+  pela interface (as flags explícitas têm prioridade).
+
 ## Formato dos arquivos gerados
 
 **Markdown** (`nome-da-midia.md`) — blocos de ~30 s / 500 caracteres (ajustáveis
@@ -271,11 +297,16 @@ media_para_texto/
 │   └── principal.py     # Orquestração da CLI e ponto de entrada main()
 ├── gui/             # Interface gráfica (customtkinter) — camada de visualização
 │   ├── despacho.py      # Regra de entrada: --gui/sem argumentos abre a GUI
+│   ├── botoes.py        # Botões reutilizáveis (atalhos de pasta)
+│   ├── dropdown.py      # Seletor suspenso moderno (sem menus nativos do Tk)
+│   ├── painel.py        # Painel de configurações avançadas (abas)
 │   ├── trabalhador.py   # Ponte com o backend: pipeline em fio separado (callbacks)
 │   ├── formatos.py      # Catálogo do seletor de tipo de mídia
 │   ├── idiomas.py       # Catálogo do seletor de idioma/destino
 │   ├── pastas.py        # Abertura segura das pastas de saída no sistema
 │   └── janela.py        # Widgets e layout (rascunho do projeto)
+├── configuracao.py  # Parâmetros finos de motor/dispositivo/precisão (GUI + CLI)
+├── preferencias.py  # Persistência das escolhas do painel (JSON do usuário)
 ├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
 ├── extracao/        # Mídias no disco + FFmpeg/ffprobe
 │   ├── descoberta.py    # Varredura de pastas e validação de extensões
@@ -383,7 +414,7 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-239 testes organizados espelhando os módulos (um arquivo
+302 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
@@ -397,6 +428,6 @@ valida o contrato de plugabilidade de novos motores.
 
 A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend
-dublado, sem janela e sem rede); os testes de janela exigem Tk + display e
-são **pulados automaticamente** quando indisponíveis (CI sem X11, Tk não
-instalado) — sem quebrar a suíte.
+dublado, sem janela e sem rede); os testes de janela e do seletor suspenso
+moderno exigem Tk + display e são **pulados automaticamente** quando
+indisponíveis (CI sem X11, Tk não instalado) — sem quebrar a suíte.

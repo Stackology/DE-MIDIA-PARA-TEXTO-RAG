@@ -34,6 +34,7 @@ from media_para_texto.cli.relatorios import (
 from media_para_texto.download import ErroDownload
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, RelatorioProcessamento, processar_arquivo
+from media_para_texto.preferencias import carregar_preferencias
 from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
 
 
@@ -60,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--gif-largura deve ser maior que zero.")
 
     idioma = normalizar_idioma(argumentos.idioma, parser)
+
+    if argumentos.preferencias:
+        _aplicar_preferencias(argumentos)
 
     try:
         midias, _vieram_de_download = coletar_midias(argumentos, parser)
@@ -133,6 +137,40 @@ def main(argv: list[str] | None = None) -> int:
     print(descrever_resumo_lote(relatorios))
 
     return EXIT_OK if all(r.status != "erro" for r in relatorios) else EXIT_FALHA
+
+
+def _aplicar_preferencias(argumentos: argparse.Namespace) -> None:
+    """
+    Aplica as preferências salvas pela interface gráfica aos argumentos.
+
+    As flags informadas na linha de comando têm prioridade: apenas os valores
+    que continuam no padrão (ou vazios) são substituídos pelas preferências.
+
+    Args:
+        argumentos (argparse.Namespace): Argumentos já validados (alterados no
+            lugar).
+    """
+    configuracao = carregar_preferencias()
+    aplicadas: list[str] = []
+    if argumentos.motor == "auto" and configuracao.motor != "auto":
+        argumentos.motor = configuracao.motor
+        aplicadas.append(f"--motor {configuracao.motor}")
+    if argumentos.dispositivo == "auto" and configuracao.dispositivo != "auto":
+        argumentos.dispositivo = configuracao.dispositivo
+        aplicadas.append(f"--dispositivo {configuracao.dispositivo}")
+    if argumentos.tipo_computacao is None and configuracao.tipo_computacao:
+        argumentos.tipo_computacao = configuracao.tipo_computacao
+        aplicadas.append(f"--tipo-computacao {configuracao.tipo_computacao}")
+    if argumentos.modelo is None and configuracao.modelo:
+        argumentos.modelo = configuracao.modelo
+        aplicadas.append(f"--modelo {configuracao.modelo}")
+    if argumentos.threads is None and configuracao.threads is not None:
+        argumentos.threads = configuracao.threads
+        aplicadas.append(f"--threads {configuracao.threads}")
+    if aplicadas:
+        print(
+            "Preferências da interface gráfica aplicadas: " + ", ".join(aplicadas)
+        )
 
 
 def _executar_modo_gif(

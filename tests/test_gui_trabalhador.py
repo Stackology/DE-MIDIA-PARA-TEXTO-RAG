@@ -17,6 +17,7 @@ from unittest import mock
 from media_para_texto.download import ErroDownload
 from media_para_texto.extracao import ErroConversaoGif
 from media_para_texto.gui import trabalhador
+from media_para_texto.configuracao import ConfiguracaoAvancada
 from media_para_texto.gui.formatos import FORMATO_PADRAO, FormatoMidia, formato_por_rotulo
 from media_para_texto.gui.trabalhador import (
     PASTA_TRADUCOES,
@@ -105,6 +106,7 @@ class TestExecucaoPipeline(unittest.TestCase):
         idioma_traducao: str | None = None,
         motores: list[_MotorFalso] | None = None,
         falha_motor: Exception | None = None,
+        configuracao: ConfiguracaoAvancada | None = None,
     ) -> types.SimpleNamespace:
         """
         Executa o pipeline com o backend dublado e devolve os dublês.
@@ -119,6 +121,9 @@ class TestExecucaoPipeline(unittest.TestCase):
                 criar_motor (um por passagem). Padrão: um único motor.
             falha_motor (Exception | None): Erro a levantar na criação do
                 motor de tradução (segunda chamada).
+            configuracao (ConfiguracaoAvancada | None): Escolhas de hardware do
+                painel avançado (motor, dispositivo, precisão, modelo,
+                núcleos). None usa a configuração padrão.
 
         Returns:
             types.SimpleNamespace: Dublês (motor, motores, fabrica, processar,
@@ -130,6 +135,7 @@ class TestExecucaoPipeline(unittest.TestCase):
             idioma=None,
             idioma_traducao=idioma_traducao,
             formato=formato,
+            configuracao=configuracao,
             ao_progresso=self.progressos.append,
             ao_concluir=self.conclusoes.append,
             ao_falhar=self.falhas.append,
@@ -335,6 +341,74 @@ class TestExecucaoPipeline(unittest.TestCase):
         opcoes_motor = dubles.fabrica.call_args.args[0]
         self.assertIsNone(opcoes_motor.idioma)
         self.assertEqual(dubles.fabrica.call_count, 1)
+
+    def test_configuracao_avancada_repassa_os_parametros_ao_motor(self):
+        # O painel avançado escolhe motor, dispositivo, precisão, modelo e
+        # núcleos: tudo precisa chegar ao backend (OpcoesMotor).
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md
+        )
+        configuracao = ConfiguracaoAvancada(
+            motor="faster-whisper",
+            dispositivo="cuda",
+            tipo_computacao="float16",
+            modelo="medium",
+            threads=4,
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia], [relatorio], configuracao=configuracao
+        )
+        opcoes_motor = dubles.fabrica.call_args.args[0]
+        self.assertEqual(opcoes_motor.motor, "faster-whisper")
+        self.assertEqual(opcoes_motor.dispositivo, "cuda")
+        self.assertEqual(opcoes_motor.tipo_computacao, "float16")
+        self.assertEqual(opcoes_motor.modelo, "medium")
+        self.assertEqual(opcoes_motor.threads, 4)
+
+    def test_configuracao_avancada_tambem_val_para_a_traducao(self):
+        md_original = self.md
+        caminho_traducao = self.raiz / "traducao.md"
+        caminho_traducao.write_text(
+            "# Transcrição — video.mp4\n\n## Transcrição\n\n[00:00] Hello.\n",
+            encoding="utf-8",
+        )
+        original = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=md_original, idioma="de"
+        )
+        traducao = RelatorioProcessamento(
+            origem=self.midia,
+            status="ok",
+            caminho_md=caminho_traducao,
+            idioma="en",
+        )
+        configuracao = ConfiguracaoAvancada(
+            dispositivo="cpu", tipo_computacao="int8", modelo="small"
+        )
+        dubles = self._executar_com_dubles(
+            [self.midia],
+            [original, traducao],
+            idioma_traducao="en",
+            motores=[_MotorFalso(), _MotorFalso()],
+            configuracao=configuracao,
+        )
+        segunda = dubles.fabrica.call_args_list[1].args[0]
+        self.assertEqual(segunda.dispositivo, "cpu")
+        self.assertEqual(segunda.tipo_computacao, "int8")
+        self.assertEqual(segunda.modelo, "small")
+        self.assertEqual(segunda.idioma, "en")
+        self.assertEqual(segunda.tarefa, "traduzir")
+
+    def test_sem_configuracao_o_motor_fica_no_padrao_automatico(self):
+        relatorio = RelatorioProcessamento(
+            origem=self.midia, status="ok", caminho_md=self.md
+        )
+        dubles = self._executar_com_dubles([self.midia], [relatorio])
+        opcoes_motor = dubles.fabrica.call_args.args[0]
+        self.assertEqual(opcoes_motor.motor, "auto")
+        self.assertEqual(opcoes_motor.dispositivo, "auto")
+        self.assertIsNone(opcoes_motor.tipo_computacao)
+        self.assertIsNone(opcoes_motor.modelo)
+        self.assertIsNone(opcoes_motor.threads)
 
     def test_destino_gera_segunda_passagem_com_tarefa_de_traducao(self):
         md_original = self.md
