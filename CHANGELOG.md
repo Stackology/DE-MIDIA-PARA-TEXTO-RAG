@@ -4,6 +4,21 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [2.5.0] — 2026-11-12
+
+### Adicionado
+
+- **Conversão para GIF na CLI (`--gif`)**: expõe `converter_para_gif` no
+  terminal. O modo usa o vídeo local ou baixa a URL em MP4 e gera `.gif` em
+  `./midias` (ou `--pasta-saida`), com FPS original, largura de 320 px
+  (ajustável com `--gif-largura`) e paleta otimizada. Aceita `--recursivo` e
+  `--sobrescrever`, resolve colisões de nome com sufixos determinísticos e
+  retorna código de falha quando alguma conversão não é concluída. Não cria
+  motor de transcrição; `--legendar` é rejeitado para evitar ambiguidade.
+- **Módulo `cli/gif.py`**: orquestra a conversão em lote (`RelatorioGif`,
+  `caminho_gif_livre`, `converter_midia_em_gif`) e mantém `cli/principal.py`
+  como único ponto de estado da CLI.
+
 ## [2.4.0] — 2026-11-12
 
 ### Adicionado

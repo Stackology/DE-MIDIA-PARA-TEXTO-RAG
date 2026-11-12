@@ -8,6 +8,7 @@ com estado de execução; a lógica reutilizável vive nos módulos de domínio.
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -19,7 +20,17 @@ from media_para_texto.cli.codigos_saida import (
 )
 from media_para_texto.cli.coleta import coletar_midias, normalizar_idioma
 from media_para_texto.cli.diagnostico import imprimir_diagnostico
-from media_para_texto.cli.relatorios import descrever_relatorio, descrever_resumo_lote
+from media_para_texto.cli.gif import (
+    PASTA_GIF_PADRAO,
+    RelatorioGif,
+    converter_midia_em_gif,
+)
+from media_para_texto.cli.relatorios import (
+    descrever_relatorio,
+    descrever_relatorio_gif,
+    descrever_resumo_gif,
+    descrever_resumo_lote,
+)
 from media_para_texto.download import ErroDownload
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, RelatorioProcessamento, processar_arquivo
@@ -39,11 +50,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = montar_parser()
     argumentos = parser.parse_args(argv)
 
-    ambiente = detectar_ambiente()
-
     if argumentos.diagnostico:
-        imprimir_diagnostico(ambiente)
+        imprimir_diagnostico(detectar_ambiente())
         return EXIT_OK
+
+    if argumentos.gif and argumentos.legendar:
+        parser.error("--legendar não se aplica ao modo --gif.")
+    if argumentos.gif and argumentos.gif_largura <= 0:
+        parser.error("--gif-largura deve ser maior que zero.")
 
     idioma = normalizar_idioma(argumentos.idioma, parser)
 
@@ -52,6 +66,11 @@ def main(argv: list[str] | None = None) -> int:
     except ErroDownload as exc:
         print(f"Erro no download: {exc}", file=sys.stderr)
         return EXIT_FALHA
+
+    if argumentos.gif:
+        return _executar_modo_gif(midias, argumentos)
+
+    ambiente = detectar_ambiente()
 
     opcoes_motor = OpcoesMotor(
         motor=argumentos.motor,
@@ -113,4 +132,48 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print(descrever_resumo_lote(relatorios))
 
+    return EXIT_OK if all(r.status != "erro" for r in relatorios) else EXIT_FALHA
+
+
+def _executar_modo_gif(
+    midias: list[Path],
+    argumentos: argparse.Namespace,
+) -> int:
+    """
+    Converte as mídias coletadas em GIF e imprime o relatório do lote.
+
+    Args:
+        midias (list[Path]): Mídias resolvidas por coletar_midias.
+        argumentos (argparse.Namespace): Argumentos já validados.
+
+    Returns:
+        int: EXIT_OK quando nenhuma conversão falha; EXIT_FALHA caso contrário;
+            EXIT_INTERROMPIDO em Ctrl+C.
+    """
+    pasta_saida = argumentos.pasta_saida or PASTA_GIF_PADRAO
+    reservados: set[Path] = set()
+    relatorios: list[RelatorioGif] = []
+    print(
+        f"Convertendo {len(midias)} arquivo(s) para GIF "
+        f"({argumentos.gif_largura} px de largura)..."
+    )
+    try:
+        for indice, midia in enumerate(midias, start=1):
+            print(f"[{indice}/{len(midias)}] {midia.name} ... ", end="", flush=True)
+            relatorio = converter_midia_em_gif(
+                midia,
+                pasta_saida,
+                largura=argumentos.gif_largura,
+                sobrescrever=argumentos.sobrescrever,
+                verbose=argumentos.verbose,
+                reservados=reservados,
+            )
+            relatorios.append(relatorio)
+            print(descrever_relatorio_gif(relatorio), flush=True)
+    except KeyboardInterrupt:
+        print("\nInterrompido pelo usuário.")
+        return EXIT_INTERROMPIDO
+
+    print()
+    print(descrever_resumo_gif(relatorios))
     return EXIT_OK if all(r.status != "erro" for r in relatorios) else EXIT_FALHA

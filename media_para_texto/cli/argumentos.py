@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from media_para_texto.extracao import LARGURA_PADRAO
 from media_para_texto.versao import __versao__
 
 
@@ -28,12 +29,15 @@ def montar_parser() -> argparse.ArgumentParser:
             "com downloader integrado. Baixa mídias via URL (yt-dlp), extrai o áudio\n"
             "com FFmpeg, transcreve com IA local e gera Markdown (.md) com timestamps\n"
             "[MM:SS] e legendas (.srt) para uso em RAG. Opcionalmente queima a legenda\n"
-            "no vídeo (--legendar). 100% offline: nenhuma API em nuvem."
+            "no vídeo (--legendar) ou converte o vídeo em GIF animado (--gif).\n"
+            "100% offline: nenhuma API em nuvem."
         ),
         epilog=(
             "Exemplos:\n"
             "  python main.py --url https://youtu.be/xxxx --pasta-saida ./saida\n"
             "  python main.py --arquivo aula.mp4 --legendar\n"
+            "  python main.py --arquivo aula.mp4 --gif\n"
+            "  python main.py --url https://youtu.be/xxxx --gif --gif-largura 480\n"
             "  python main.py --arquivo ./gravacoes --pasta-saida ./transcricoes --recursivo\n"
             "  python main.py --url https://youtu.be/xxxx --idioma pt --modelo medium\n"
             "  python main.py --diagnostico\n"
@@ -78,7 +82,10 @@ def montar_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         metavar="PASTA",
-        help="Pasta de destino dos arquivos gerados (padrão: ao lado da origem).",
+        help=(
+            "Pasta de destino dos arquivos gerados (padrão: ao lado da origem; "
+            "no modo --gif: ./midias)."
+        ),
     )
     saida.add_argument(
         "--legendar",
@@ -87,6 +94,24 @@ def montar_parser() -> argparse.ArgumentParser:
             "Queimar a legenda no vídeo via FFmpeg (gera nomedovideo_legendado.mp4). "
             "Requer mídia com vídeo; o .srt também é gravado."
         ),
+    )
+
+    gif = parser.add_argument_group("GIF animado")
+    gif.add_argument(
+        "--gif",
+        action="store_true",
+        help=(
+            "Converter a mídia em GIF animado em vez de transcrever: mantém o FPS "
+            "original, aplica largura de 320 px (ajustável) e paleta otimizada. "
+            "Saída em ./midias (ou --pasta-saida)."
+        ),
+    )
+    gif.add_argument(
+        "--gif-largura",
+        type=int,
+        default=LARGURA_PADRAO,
+        metavar="PX",
+        help=f"Largura do GIF em pixels (padrão: {LARGURA_PADRAO}).",
     )
 
     transcricao = parser.add_argument_group("transcrição")
@@ -169,7 +194,10 @@ def montar_parser() -> argparse.ArgumentParser:
     lote.add_argument(
         "--sobrescrever",
         action="store_true",
-        help="Reprocessar mídias cujo .md já exista (padrão: pular).",
+        help=(
+            "Reprocessar mídias cujo .md (ou .gif no modo --gif) já exista "
+            "(padrão: pular)."
+        ),
     )
     lote.add_argument(
         "--incluir-data",

@@ -7,6 +7,7 @@ Funções puras: recebem relatórios do pipeline e devolvem texto pronto.
 
 from __future__ import annotations
 
+from media_para_texto.cli.gif import RelatorioGif
 from media_para_texto.pipeline import RelatorioProcessamento
 from media_para_texto.saida import formatar_duracao
 from media_para_texto.utils import nome_idioma
@@ -62,3 +63,39 @@ def descrever_resumo_lote(relatorios: list[RelatorioProcessamento]) -> str:
     if legendados:
         resumo += f" {legendados} vídeo(s) legendado(s)."
     return resumo
+
+
+def descrever_relatorio_gif(relatorio: RelatorioGif) -> str:
+    """
+    Compõe a linha de resumo de uma mídia convertida em GIF.
+
+    Args:
+        relatorio (RelatorioGif): Relatório da conversão.
+
+    Returns:
+        str: Mensagem de status: ok, pulado ou erro.
+    """
+    if relatorio.status == "ok":
+        return f"ok -> {relatorio.destino}"
+    if relatorio.status == "pulado":
+        return f"pulado (já existe: {relatorio.destino}; use --sobrescrever)"
+    return f"ERRO: {relatorio.erro}"
+
+
+def descrever_resumo_gif(relatorios: list[RelatorioGif]) -> str:
+    """
+    Compõe a linha de resumo final do lote de GIFs.
+
+    Args:
+        relatorios (list[RelatorioGif]): Relatórios de todas as conversões.
+
+    Returns:
+        str: Mensagem com contagens de gerados, pulados e erros.
+    """
+    ok = sum(1 for r in relatorios if r.status == "ok")
+    pulados = sum(1 for r in relatorios if r.status == "pulado")
+    erros = sum(1 for r in relatorios if r.status == "erro")
+    return (
+        f"Concluído: {ok} GIF(s) gerado(s), "
+        f"{pulados} pulado(s), {erros} com erro."
+    )

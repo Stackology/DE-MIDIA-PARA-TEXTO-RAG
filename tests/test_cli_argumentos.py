@@ -30,6 +30,19 @@ class TestPadroesDoParser(unittest.TestCase):
     def test_url_padrao_none(self):
         self.assertIsNone(self.argumentos.url)
 
+    def test_gif_padrao_desligado(self):
+        self.assertFalse(self.argumentos.gif)
+
+    def test_gif_largura_padrao(self):
+        self.assertEqual(self.argumentos.gif_largura, 320)
+
+    def test_flags_gif(self):
+        argumentos = self.parser.parse_args(
+            ["--arquivo", "x.mp4", "--gif", "--gif-largura", "480"]
+        )
+        self.assertTrue(argumentos.gif)
+        self.assertEqual(argumentos.gif_largura, 480)
+
     def test_flag_legendar_e_pasta_saida(self):
         argumentos = self.parser.parse_args(
             ["--arquivo", "x.mp4", "--legendar", "--pasta-saida", "/tmp/x"]

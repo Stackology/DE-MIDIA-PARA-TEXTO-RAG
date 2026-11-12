@@ -6,7 +6,8 @@ flac, entre outros) ou **URLs da internet** (YouTube, Instagram e centenas de
 sites via yt-dlp). O áudio é extraído com FFmpeg, a fala é transcrita com
 modelos de IA locais e o resultado são arquivos **Markdown (.md)** com marcas
 de tempo `[MM:SS]` e **legendas (.srt)** — com a opção de **queimar a legenda
-no vídeo** (`--legendar`), gerando um MP4 legendado pronto para compartilhar.
+no vídeo** (`--legendar`), gerando um MP4 legendado pronto para compartilhar,
+ou de **converter o vídeo em GIF animado** (`--gif`).
 
 - 100% local: nenhuma API em nuvem, nenhum processamento externo, privacidade total.
 - **Interface gráfica** (`python main.py`, sem argumentos): janela moderna com download + transcrição em segundo plano, sem travar a tela.
@@ -107,6 +108,12 @@ python main.py --url 'https://youtu.be/xxxx' --pasta-saida ./transcricoes
 # Baixar, transcrever E queimar a legenda no vídeo (gera xxxx_legendado.mp4)
 python main.py --url 'https://youtu.be/xxxx' --legendar
 
+# Converter um vídeo local em GIF animado (gera ./midias/aula.gif)
+python main.py --arquivo aula.mp4 --gif
+
+# Baixar um vídeo e convertê-lo em GIF com largura personalizada
+python main.py --url 'https://youtu.be/xxxx' --gif --gif-largura 480
+
 # Transcrever um arquivo local (gera aula.md e aula.srt ao lado do vídeo)
 python main.py --arquivo aula.mp4
 
@@ -166,6 +173,20 @@ python main.py --help
 - Mídias somente-áudio (mp3, wav...) não podem ser legendadas — nesse caso o
   programa emite um aviso e mantém apenas o `.srt`.
 - A queima re-codifica o vídeo e pode demorar em arquivos longos.
+
+### GIF animado (`--gif`)
+
+- Converte o vídeo em `.gif` **sem transcrever**: mantém o **FPS original**,
+  reduz a largura para **320 px** (ajustável com `--gif-largura`) com
+  reamostragem Lanczos e aplica paleta otimizada em duas passagens
+  (`palettegen`/`paletteuse`).
+- Saída em `./midias` (ou na pasta indicada por `--pasta-saida`), com sufixos
+  determinísticos em caso de nomes repetidos (`aula.gif`, `aula_2.gif`).
+- `--sobrescrever` reconverte GIFs existentes; `--recursivo` vale para pastas.
+- Flags de transcrição (`--idioma`, `--motor`, `--legendar`, etc.) não são
+  usadas nesse modo; `--legendar` é rejeitado para evitar ambiguidade.
+- Aceita `--url`: o vídeo é baixado em `./temp_downloads` (MP4) e convertido
+  em seguida.
 
 ### Comportamento em lotes
 
@@ -244,6 +265,7 @@ media_para_texto/
 │   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem
 │   ├── coleta.py        # Resolução das origens: --url / --arquivo / posicional
 │   ├── diagnostico.py   # Relatório de hardware e ferramentas (--diagnostico)
+│   ├── gif.py           # Conversão em lote para GIF animado (--gif)
 │   ├── relatorios.py    # Mensagens do terminal (status por arquivo, resumo do lote)
 │   ├── codigos_saida.py # Códigos de saída (0/1/2/130 — contrato p/ scripts)
 │   └── principal.py     # Orquestração da CLI e ponto de entrada main()
@@ -361,7 +383,7 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-219 testes organizados espelhando os módulos (um arquivo
+239 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio

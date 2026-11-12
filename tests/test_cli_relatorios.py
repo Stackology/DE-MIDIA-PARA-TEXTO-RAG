@@ -8,7 +8,13 @@ do lote a partir de relatórios do pipeline.
 import unittest
 from pathlib import Path
 
-from media_para_texto.cli.relatorios import descrever_relatorio, descrever_resumo_lote
+from media_para_texto.cli.gif import RelatorioGif
+from media_para_texto.cli.relatorios import (
+    descrever_relatorio,
+    descrever_relatorio_gif,
+    descrever_resumo_gif,
+    descrever_resumo_lote,
+)
 from media_para_texto.pipeline import RelatorioProcessamento
 
 
@@ -90,6 +96,38 @@ class TestDescreverResumoLote(unittest.TestCase):
         ]
         resumo = descrever_resumo_lote(relatorios)
         self.assertIn("1 vídeo(s) legendado(s)", resumo)
+
+
+class TestDescreverRelatorioGif(unittest.TestCase):
+    """Verifica as mensagens do modo --gif."""
+
+    def test_ok(self):
+        relatorio = RelatorioGif(Path("a.mp4"), Path("midias/a.gif"), "ok")
+        self.assertEqual(descrever_relatorio_gif(relatorio), "ok -> midias/a.gif")
+
+    def test_pulado(self):
+        relatorio = RelatorioGif(Path("a.mp4"), Path("midias/a.gif"), "pulado")
+        linha = descrever_relatorio_gif(relatorio)
+        self.assertIn("pulado", linha)
+        self.assertIn("--sobrescrever", linha)
+
+    def test_erro(self):
+        relatorio = RelatorioGif(
+            Path("a.mp4"), Path("midias/a.gif"), "erro", "ffmpeg falhou"
+        )
+        self.assertEqual(descrever_relatorio_gif(relatorio), "ERRO: ffmpeg falhou")
+
+    def test_resumo_do_lote(self):
+        relatorios = [
+            RelatorioGif(Path("a.mp4"), Path("midias/a.gif"), "ok"),
+            RelatorioGif(Path("b.mp4"), Path("midias/b.gif"), "ok"),
+            RelatorioGif(Path("c.mp4"), Path("midias/c.gif"), "pulado"),
+            RelatorioGif(Path("d.mp4"), Path("midias/d.gif"), "erro", "x"),
+        ]
+        resumo = descrever_resumo_gif(relatorios)
+        self.assertIn("2 GIF(s) gerado(s)", resumo)
+        self.assertIn("1 pulado(s)", resumo)
+        self.assertIn("1 com erro", resumo)
 
 
 if __name__ == "__main__":

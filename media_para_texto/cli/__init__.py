@@ -11,6 +11,7 @@ Organização (uma responsabilidade por módulo):
     argumentos    -> definição das flags (argparse);
     coleta        -> resolução das origens (--url/--arquivo/posicional);
     diagnostico   -> relatório de hardware e ferramentas (--diagnostico);
+    gif           -> conversão de mídias em GIF animado (--gif);
     relatorios    -> formatação das mensagens do terminal;
     principal     -> orquestração e ponto de entrada main().
 """
