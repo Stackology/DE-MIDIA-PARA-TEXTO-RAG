@@ -287,6 +287,11 @@ media_para_texto/
 ├── __init__.py      # Fachada pública: API estável do pacote inteiro
 ├── __main__.py      # Ponto de entrada 'python -m media_para_texto'
 ├── versao.py        # Versão do software (fonte única da verdade)
+├── core/            # Chamadas de sistema seguras (subprocess)
+│   ├── processos.py     # executar_comando: UTF-8, streaming, timeout, returncode
+│   ├── executaveis.py   # Atalhos para FFmpeg, ffprobe e yt-dlp
+│   ├── caminhos.py      # Normalização multiplataforma com pathlib
+│   └── excecoes.py      # Erros personalizados de execução
 ├── cli/             # Interface de linha de comando (apresentação)
 │   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem
 │   ├── coleta.py        # Resolução das origens: --url / --arquivo / posicional
@@ -351,6 +356,17 @@ Onde estender (receita para futuras adições):
 
 Decisões técnicas relevantes:
 
+- **Subprocess centralizado em `core/`**: toda chamada a FFmpeg, ffprobe,
+  yt-dlp e whisper.cpp passa por `executar_comando` (ou pelos atalhos de
+  `core/executaveis.py`). A função nunca usa shell, fecha o stdin, lê
+  stdout/stderr linha a linha em fios separados (sem travar por buffer cheio),
+  decodifica em UTF-8 tolerante a bytes inválidos e converte código de saída
+  diferente de zero em `ErroComandoFalhou`. Há versão síncrona e assíncrona
+  (`executar_comando_async`) para integração com asyncio/GUI.
+- **Caminhos multiplataforma**: argumentos aceitam `str` ou `Path`/`PathLike`
+  e são convertidos com `os.fspath`; `core/caminhos.py` resolve caminhos
+  relativos com `pathlib` e cria diretórios sem concatenar separadores à mão
+  (Linux e Windows).
 - **FFmpeg via subprocess com argumentos fixos** (`-map 0:a:0 -ar 16000 -ac 1 -c:a pcm_s16le`):
   abordagem universal de demuxing, sem leitores por extensão, determinística em
   arquivos com múltiplas trilhas de áudio.
@@ -414,7 +430,7 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-302 testes organizados espelhando os módulos (um arquivo
+331 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
@@ -424,7 +440,10 @@ vídeo, queima real de legendas (vídeo de teste gerado nos testes), opções e
 erros do downloader yt-dlp (inclusive o modo apenas áudio), parser SRT do
 whisper.cpp, regras da fábrica de motores, validações da CLI (flags, origens e
 mensagens de terminal) e o pipeline completo com motor simulado — que também
-valida o contrato de plugabilidade de novos motores.
+valida o contrato de plugabilidade de novos motores. A camada `core/` tem
+testes próprios de UTF-8, streaming de stdout/stderr, timeout, ambiente,
+códigos de saída, execução assíncrona e normalização de caminhos com espaços
+e acentos.
 
 A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend

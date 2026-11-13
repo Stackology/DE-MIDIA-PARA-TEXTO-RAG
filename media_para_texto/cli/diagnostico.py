@@ -8,8 +8,8 @@ yt-dlp) exibida no terminal, sem executar transcrição alguma.
 from __future__ import annotations
 
 import shutil
-import subprocess
 
+from media_para_texto.core import ErroComando, executar_ffmpeg
 from media_para_texto.download import versao_ytdlp
 from media_para_texto.hardware import AmbienteHardware
 
@@ -23,14 +23,12 @@ def versao_ffmpeg() -> str | None:
             ou None quando não disponível.
     """
     try:
-        resultado = subprocess.run(
-            ["ffmpeg", "-version"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
+        resultado = executar_ffmpeg(
+            ["-version"],
             timeout=10,
+            verificar=False,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+    except ErroComando:
         return None
     if resultado.returncode != 0:
         return None

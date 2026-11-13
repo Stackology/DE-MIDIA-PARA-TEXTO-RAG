@@ -8,9 +8,13 @@ determinísticos, sem leitores específicos por extensão.
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
+from media_para_texto.core import (
+    ErroComando,
+    ErroExecutavelNaoEncontrado,
+    executar_ffmpeg,
+)
 from media_para_texto.utils import truncar_texto
 
 
@@ -44,7 +48,6 @@ def extrair_audio(
         ErroExtracao: Se o executável FFmpeg não for encontrado ou a conversão falhar.
     """
     comando = [
-        "ffmpeg",
         "-nostdin",
         "-y",
         "-hide_banner",
@@ -59,27 +62,26 @@ def extrair_audio(
     ]
 
     try:
-        if verbose:
-            # Modo depuração: mostra mensagens do FFmpeg no terminal em tempo real.
-            resultado = subprocess.run(comando, check=False, stderr=None)
-            stderr_texto = ""
-        else:
-            resultado = subprocess.run(
-                comando,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            stderr_texto = resultado.stderr or ""
-    except FileNotFoundError as exc:
+        # O verbose reproduz o stderr em tempo real; a saída completa continua
+        # disponível no resultado para compor a mensagem de erro.
+        resultado = executar_ffmpeg(
+            comando,
+            verbose=verbose,
+            verificar=False,
+        )
+    except ErroExecutavelNaoEncontrado as exc:
         raise ErroExtracao(
             "Executável 'ffmpeg' não encontrado. Instale-o (ex.: 'sudo apt install ffmpeg') "
             "e certifique-se de que está no PATH."
         ) from exc
+    except ErroComando as exc:
+        raise ErroExtracao(f"Falha ao executar o FFmpeg: {exc}") from exc
 
     if resultado.returncode != 0:
-        detalhe = truncar_texto(stderr_texto) or "sem detalhes (execute com --verbose)"
+        detalhe = (
+            truncar_texto(resultado.stderr or resultado.stdout)
+            or "sem detalhes (execute com --verbose)"
+        )
         raise ErroExtracao(
             f"Falha ao extrair áudio de '{caminho_entrada.name}': {detalhe}"
         )

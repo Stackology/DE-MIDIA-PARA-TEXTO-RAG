@@ -10,10 +10,14 @@ bibliotecas externas e sem shell.
 
 from __future__ import annotations
 
-import subprocess
 import tempfile
 from pathlib import Path
 
+from media_para_texto.core import (
+    ErroComando,
+    ErroExecutavelNaoEncontrado,
+    executar_ffmpeg,
+)
 from media_para_texto.utils import truncar_texto
 
 #: Largura padrão do GIF (altura calculada proporcionalmente pelo FFmpeg).
@@ -29,38 +33,31 @@ def _executar(comando: list[str], verbose: bool) -> None:
     Executa um comando do FFmpeg e converte falhas em ErroConversaoGif.
 
     Args:
-        comando (list[str]): Argumentos completos do FFmpeg.
+        comando (list[str]): Argumentos do FFmpeg (sem o nome do executável).
         verbose (bool): Se True, encaminha o stderr do FFmpeg ao terminal.
 
     Raises:
         ErroConversaoGif: Se o executável não existir ou o comando falhar.
     """
     try:
-        if verbose:
-            resultado = subprocess.run(comando, check=False, stderr=None)
-            stderr_texto = ""
-        else:
-            resultado = subprocess.run(
-                comando,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            stderr_texto = resultado.stderr or ""
-    except FileNotFoundError as exc:
+        resultado = executar_ffmpeg(
+            comando,
+            verbose=verbose,
+            verificar=False,
+        )
+    except ErroExecutavelNaoEncontrado as exc:
         raise ErroConversaoGif(
             "Executável 'ffmpeg' não encontrado. Instale-o (ex.: 'sudo apt install ffmpeg') "
             "e certifique-se de que está no PATH."
         ) from exc
+    except ErroComando as exc:
+        raise ErroConversaoGif(f"Falha ao executar o FFmpeg: {exc}") from exc
 
     if resultado.returncode != 0:
-        if verbose:
-            detalhe = "veja a saída do FFmpeg acima"
-        else:
-            detalhe = (
-                truncar_texto(stderr_texto) or "sem detalhes (execute com --verbose)"
-            )
+        detalhe = (
+            truncar_texto(resultado.stderr or resultado.stdout)
+            or "sem detalhes (execute com --verbose)"
+        )
         raise ErroConversaoGif(f"Falha ao converter vídeo em GIF: {detalhe}")
 
 
@@ -111,7 +108,6 @@ def converter_para_gif(
         paleta = Path(pasta_temporaria) / "paleta.png"
         _executar(
             [
-                "ffmpeg",
                 "-nostdin",
                 "-y",
                 "-hide_banner",
@@ -126,7 +122,6 @@ def converter_para_gif(
         )
         _executar(
             [
-                "ffmpeg",
                 "-nostdin",
                 "-y",
                 "-hide_banner",

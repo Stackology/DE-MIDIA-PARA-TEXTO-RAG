@@ -4,6 +4,27 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [Não lançado]
+
+### Adicionado
+
+- **Camada `core/` para chamadas de sistema**: `executar_comando` centraliza
+  FFmpeg, ffprobe, yt-dlp e whisper.cpp com lista de argumentos (sem shell),
+  stdin fechado, stdout/stderr em UTF-8 lidos em tempo real, timeout e
+  exceções personalizadas (`ErroExecutavelNaoEncontrado`, `ErroComandoFalhou`,
+  `ErroTempoEsgotado`). Inclui versão assíncrona (`executar_comando_async`),
+  atalhos por ferramenta (`core/executaveis.py`) e normalização
+  multiplataforma de caminhos com `pathlib` (`core/caminhos.py`).
+- **Integração dos chamadores**: extração de áudio, GIF, queima de legendas,
+  whisper.cpp, inspeção por ffprobe, diagnóstico e detecção de GPU passam pela
+  camada `core/`, eliminando `subprocess` duplicado nos domínios.
+
+### Testes
+
+- Novos testes da camada `core/` (UTF-8, streaming, timeout, ambiente, códigos
+  de saída, execução assíncrona e caminhos com espaços/acentos). A suíte agora
+  tem 331 testes.
+
 ## [2.6.0] — 2026-11-12
 
 ### Adicionado

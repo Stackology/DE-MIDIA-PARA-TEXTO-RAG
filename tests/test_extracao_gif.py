@@ -13,11 +13,25 @@ from unittest import mock
 
 from tests.suporte import FFMPEG_DISPONIVEL, gerar_video_teste
 
+from media_para_texto.core import (
+    ErroExecutavelNaoEncontrado,
+    ResultadoComando,
+)
 from media_para_texto.extracao.gif import (
     LARGURA_PADRAO,
     ErroConversaoGif,
     converter_para_gif,
 )
+
+
+def _resultado(returncode: int = 0, stdout: str = "", stderr: str = "") -> ResultadoComando:
+    """Monta um ResultadoComando para dublar o FFmpeg nos testes."""
+    return ResultadoComando(
+        comando=("ffmpeg",),
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 class TestComandosGif(unittest.TestCase):
@@ -36,10 +50,8 @@ class TestComandosGif(unittest.TestCase):
     def _executar_com_sucesso(self) -> mock.MagicMock:
         """Dubla o FFmpeg devolvendo sucesso em ambas as passagens."""
         with mock.patch(
-            "media_para_texto.extracao.gif.subprocess.run",
-            return_value=subprocess.CompletedProcess(
-                args=[], returncode=0, stderr=""
-            ),
+            "media_para_texto.extracao.gif.executar_ffmpeg",
+            return_value=_resultado(),
         ) as executar:
             converter_para_gif(self.entrada, self.saida)
         return executar
@@ -63,10 +75,8 @@ class TestComandosGif(unittest.TestCase):
 
     def test_largura_personalizada_aparece_no_filtro(self):
         with mock.patch(
-            "media_para_texto.extracao.gif.subprocess.run",
-            return_value=subprocess.CompletedProcess(
-                args=[], returncode=0, stderr=""
-            ),
+            "media_para_texto.extracao.gif.executar_ffmpeg",
+            return_value=_resultado(),
         ) as executar:
             converter_para_gif(self.entrada, self.saida, largura=480)
         for chamada in executar.call_args_list:
@@ -82,8 +92,8 @@ class TestComandosGif(unittest.TestCase):
 
     def test_ffmpeg_ausente_gera_erro_claro(self):
         with mock.patch(
-            "media_para_texto.extracao.gif.subprocess.run",
-            side_effect=FileNotFoundError("ffmpeg"),
+            "media_para_texto.extracao.gif.executar_ffmpeg",
+            side_effect=ErroExecutavelNaoEncontrado("ffmpeg"),
         ):
             with self.assertRaises(ErroConversaoGif) as contexto:
                 converter_para_gif(self.entrada, self.saida)
@@ -91,10 +101,8 @@ class TestComandosGif(unittest.TestCase):
 
     def test_falha_do_ffmpeg_inclui_detalhe(self):
         with mock.patch(
-            "media_para_texto.extracao.gif.subprocess.run",
-            return_value=subprocess.CompletedProcess(
-                args=[], returncode=1, stderr="fluxo de vídeo ausente"
-            ),
+            "media_para_texto.extracao.gif.executar_ffmpeg",
+            return_value=_resultado(returncode=1, stderr="fluxo de vídeo ausente"),
         ):
             with self.assertRaises(ErroConversaoGif) as contexto:
                 converter_para_gif(self.entrada, self.saida)

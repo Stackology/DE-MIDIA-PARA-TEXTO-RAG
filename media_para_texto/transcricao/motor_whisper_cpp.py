@@ -12,10 +12,10 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from media_para_texto.core import ErroComando, executar_comando
 from media_para_texto.transcricao.base import (
     ErroMotor,
     MotorTranscricao,
@@ -269,23 +269,22 @@ class MotorWhisperCpp(MotorTranscricao):
             comando += ["-tr"]
 
         try:
-            processo = subprocess.run(
+            resultado = executar_comando(
                 comando,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                check=False,
+                mesclar_saida=True,
+                verificar=False,
+                descricao="whisper.cpp",
             )
-        except OSError as exc:
+        except ErroComando as exc:
             raise ErroMotor(f"Falha ao executar o whisper.cpp: {exc}") from exc
 
-        if processo.returncode != 0 or not arquivo_srt.is_file():
-            detalhe = truncar_texto(processo.stdout or "")
+        if resultado.returncode != 0 or not arquivo_srt.is_file():
+            detalhe = truncar_texto(resultado.stdout)
             raise ErroMotor(
                 f"O whisper.cpp falhou ao transcrever '{caminho_wav.name}': {detalhe}"
             )
 
-        idioma, confianca = _extrair_idioma(processo.stdout or "")
+        idioma, confianca = _extrair_idioma(resultado.stdout)
         if self._idioma:
             # Idioma forçado pelo usuário: tem precedência sobre a detecção automática.
             idioma = self._idioma

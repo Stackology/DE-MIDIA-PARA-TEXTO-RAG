@@ -9,8 +9,9 @@ ffprobe não cooperar (metadados são informativos, não críticos).
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
+
+from media_para_texto.core import ErroComando, executar_ffprobe
 
 
 def obter_duracao(caminho_midia: Path) -> float | None:
@@ -26,21 +27,18 @@ def obter_duracao(caminho_midia: Path) -> float | None:
             duração é apenas metadado informativo do relatório.
     """
     comando = [
-        "ffprobe",
         "-v", "error",
         "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1",
         str(caminho_midia),
     ]
     try:
-        resultado = subprocess.run(
+        resultado = executar_ffprobe(
             comando,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
             timeout=30,
+            verificar=False,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+    except ErroComando:
         return None
 
     if resultado.returncode != 0:
@@ -63,7 +61,6 @@ def tem_fluxo_video(caminho_midia: Path) -> bool:
         False para arquivos somente-áudio (mp3, wav, m4a...) ou ilegíveis.
     """
     comando = [
-        "ffprobe",
         "-v", "error",
         "-select_streams", "v:0",
         "-show_entries", "stream=codec_type",
@@ -71,14 +68,12 @@ def tem_fluxo_video(caminho_midia: Path) -> bool:
         str(caminho_midia),
     ]
     try:
-        resultado = subprocess.run(
+        resultado = executar_ffprobe(
             comando,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
             timeout=30,
+            verificar=False,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+    except ErroComando:
         return False
 
     # Saída esperada quando existe vídeo: uma linha "video".

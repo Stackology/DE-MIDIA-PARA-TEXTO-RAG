@@ -9,8 +9,9 @@ decidindo de forma determinística a configuração recomendada de transcrição
 from __future__ import annotations
 
 import os
-import subprocess
 from dataclasses import dataclass
+
+from media_para_texto.core import ErroComando, executar_comando
 
 # Limiar de VRAM (em MB) acima do qual o modelo "medium" é seguro na GPU.
 # "medium" em float16 consome aproximadamente 3 GB; o limiar deixa folga para
@@ -66,14 +67,13 @@ def _consultar_nvidia_smi() -> list[tuple[str, int]]:
         "--format=csv,noheader,nounits",
     ]
     try:
-        resultado = subprocess.run(
+        resultado = executar_comando(
             comando,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
             timeout=10,
+            verificar=False,
+            descricao="nvidia-smi",
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+    except ErroComando:
         return []
 
     if resultado.returncode != 0:

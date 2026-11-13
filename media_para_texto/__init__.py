@@ -8,6 +8,7 @@ para que aplicações, GUIs e scripts consumam um único ponto de entrada
 Organização por domínio (detalhes no README):
     cli/         -> interface de linha de comando;
     configuracao -> parâmetros finos de motor/dispositivo/precisão;
+    core/        -> chamadas de sistema (subprocess), UTF-8 e caminhos;
     download     -> download de mídias por URL (yt-dlp);
     extracao/    -> descoberta, extração de áudio (FFmpeg) e inspeção (ffprobe);
     gui/         -> interface gráfica (customtkinter), camada de visualização;
@@ -20,6 +21,19 @@ Organização por domínio (detalhes no README):
 """
 
 from media_para_texto.configuracao import ConfiguracaoAvancada
+from media_para_texto.core import (
+    ErroComando,
+    ErroComandoFalhou,
+    ErroComandoInvalido,
+    ErroExecutavelNaoEncontrado,
+    ErroTempoEsgotado,
+    ResultadoComando,
+    executar_comando,
+    executar_comando_async,
+    executar_ffmpeg,
+    executar_ffprobe,
+    executar_ytdlp,
+)
 from media_para_texto.download import (
     ErroDownload,
     baixar_midia,
@@ -49,11 +63,17 @@ __all__ = [
     "AmbienteHardware",
     "Bloco",
     "ConfiguracaoAvancada",
+    "ErroComando",
+    "ErroComandoFalhou",
+    "ErroComandoInvalido",
     "ErroDownload",
+    "ErroExecutavelNaoEncontrado",
     "ErroLegenda",
+    "ErroTempoEsgotado",
     "MotorTranscricao",
     "OpcoesMotor",
     "OpcoesSaida",
+    "ResultadoComando",
     "ResultadoTranscricao",
     "Segmento",
     "__versao__",
@@ -62,6 +82,11 @@ __all__ = [
     "criar_motor",
     "descobrir_midias",
     "detectar_ambiente",
+    "executar_comando",
+    "executar_comando_async",
+    "executar_ffmpeg",
+    "executar_ffprobe",
+    "executar_ytdlp",
     "extrair_audio",
     "gerar_markdown",
     "gerar_srt",

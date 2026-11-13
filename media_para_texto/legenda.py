@@ -9,10 +9,14 @@ imagem usando o filtro "subtitles" (libass) e re-codifica o resultado em MP4
 from __future__ import annotations
 
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
+from media_para_texto.core import (
+    ErroComando,
+    ErroExecutavelNaoEncontrado,
+    executar_ffmpeg,
+)
 from media_para_texto.utils import truncar_texto
 
 # Extensão e sufixo padrão do vídeo legendado gerado.
@@ -55,7 +59,6 @@ def _comando_queima(
         list[str]: Comando FFmpeg montado.
     """
     return [
-        "ffmpeg",
         "-nostdin",
         "-y",
         "-hide_banner",
@@ -127,24 +130,25 @@ def queimar_legendas(
             destino.resolve(),
         )
         try:
-            if verbose:
-                resultado = subprocess.run(comando, cwd=pasta_temporaria, check=False)
-                stderr_texto = ""
-            else:
-                resultado = subprocess.run(
-                    comando,
-                    cwd=pasta_temporaria,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    check=False,
-                )
-                stderr_texto = resultado.stderr or ""
-        except OSError as exc:
+            resultado = executar_ffmpeg(
+                comando,
+                cwd=pasta_temporaria,
+                verbose=verbose,
+                verificar=False,
+            )
+        except ErroExecutavelNaoEncontrado as exc:
+            raise ErroLegenda(
+                "Executável 'ffmpeg' não encontrado. Instale-o "
+                "(ex.: 'sudo apt install ffmpeg')."
+            ) from exc
+        except ErroComando as exc:
             raise ErroLegenda(f"Falha ao executar o FFmpeg: {exc}") from exc
 
         if resultado.returncode != 0 or not destino.is_file():
-            detalhe = truncar_texto(stderr_texto) or "sem detalhes (execute com --verbose)"
+            detalhe = (
+                truncar_texto(resultado.stderr or resultado.stdout)
+                or "sem detalhes (execute com --verbose)"
+            )
             raise ErroLegenda(
                 f"Falha ao queimar legendas em '{caminho_video.name}': {detalhe}"
             )
