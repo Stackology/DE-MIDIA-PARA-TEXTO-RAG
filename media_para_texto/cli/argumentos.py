@@ -41,6 +41,8 @@ def montar_parser() -> argparse.ArgumentParser:
             "  python main.py --arquivo ./gravacoes --pasta-saida ./transcricoes --recursivo\n"
             "  python main.py --url https://youtu.be/xxxx --idioma pt --modelo medium\n"
             "  python main.py --diagnostico\n"
+            "  python main.py                        (interface gráfica atual)\n"
+            "  python main.py --gui2                 (nova interface em Flet)\n"
             "\n"
             "Uso por pasta (fluxo entrada/transcricoes): ./converter.sh"
         ),

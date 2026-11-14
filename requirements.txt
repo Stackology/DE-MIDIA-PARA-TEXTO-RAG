@@ -22,4 +22,7 @@ numpy>=1.24
 #   Ubuntu/Debian: "sudo apt install python3-tk"). Sem ela, a CLI e os
 #   testes continuam funcionando normalmente.
 customtkinter>=5.2.0
+# flet: nova interface gráfica em migração (módulo gui2/). Não substitui a
+#   CLI nem o motor; pode ser iniciada com "python -m media_para_texto.gui2".
+flet>=1.1.2
 yt-dlp>=2024.03.10

@@ -25,6 +25,10 @@ from media_para_texto.cli.gif import (
     RelatorioGif,
     converter_midia_em_gif,
 )
+from media_para_texto.cli.interface import (
+    deve_abrir_interface_grafica_2,
+    iniciar_interface_grafica_2,
+)
 from media_para_texto.cli.relatorios import (
     descrever_relatorio,
     descrever_relatorio_gif,
@@ -48,8 +52,15 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         int: Código de saída (0 sucesso, 1 falha, 2 uso inválido, 130 interrompido).
     """
+    # A flag --gui2 é uma frente de apresentação: não chega ao parser nem ao
+    # pipeline. A interface antiga continua sendo a padrão no ponto de entrada.
+    argumentos_brutos = sys.argv[1:] if argv is None else list(argv)
+    if deve_abrir_interface_grafica_2(argumentos_brutos):
+        iniciar_interface_grafica_2()
+        return EXIT_OK
+
     parser = montar_parser()
-    argumentos = parser.parse_args(argv)
+    argumentos = parser.parse_args(argumentos_brutos)
 
     if argumentos.diagnostico:
         imprimir_diagnostico(detectar_ambiente())

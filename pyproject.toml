@@ -41,6 +41,7 @@ classifiers = [
 dependencies = [
     "customtkinter>=5.2.0",
     "faster-whisper>=1.0.0",
+    "flet>=1.1.2",
     "numpy>=1.24",
     "yt-dlp>=2024.03.10",
 ]

@@ -12,6 +12,7 @@ Organização por domínio (detalhes no README):
     download     -> download de mídias por URL (yt-dlp);
     extracao/    -> descoberta, extração de áudio (FFmpeg) e inspeção (ffprobe);
     gui/         -> interface gráfica (customtkinter), camada de visualização;
+    gui2/        -> nova interface gráfica (Flet), em migração;
     transcricao/ -> motores STT plugáveis (faster-whisper, whisper.cpp);
     saida/       -> Markdown, SRT, blocos RAG e gravação de arquivos;
     legenda      -> queima de legendas no vídeo (FFmpeg/libass);

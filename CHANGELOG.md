@@ -18,12 +18,31 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 - **Integração dos chamadores**: extração de áudio, GIF, queima de legendas,
   whisper.cpp, inspeção por ffprobe, diagnóstico e detecção de GPU passam pela
   camada `core/`, eliminando `subprocess` duplicado nos domínios.
+- **Nova interface gráfica em Flet (`media_para_texto/gui2/`)**: migração da
+  camada de visualização para Flet 1.x sem alterar o motor, o pipeline ou os
+  comandos de terminal existentes. A nova árvore espelha a `gui/` (despacho,
+  catálogos de formatos/idiomas, fábrica de botões e dropdowns, abertura de
+  pastas, painel avançado e trabalhador) e pode ser aberta com
+  `python -m media_para_texto.gui2`. O pipeline continua no mesmo fio de
+  segundo plano; as atualizações de tela passam por uma fila thread-safe
+  drenada pelo laço do Flet.
+- **Atalho explícito para a GUI2 na CLI**: `python main.py --gui2`,
+  `media-para-texto --gui2` (também listado nos exemplos de `--help`) e a
+  função pública `media_para_texto.cli.iniciar_interface_grafica_2()` abrem a
+  nova interface em Flet. Sem a flag, `python main.py` e `--gui` continuam
+  abrindo a interface customtkinter, permitindo comparar as duas durante a
+  migração.
+- **Dependência `flet>=1.1.2`** em `requirements.txt` e `pyproject.toml` para a
+  nova interface em migração.
 
 ### Testes
 
 - Novos testes da camada `core/` (UTF-8, streaming, timeout, ambiente, códigos
-  de saída, execução assíncrona e caminhos com espaços/acentos). A suíte agora
-  tem 331 testes.
+  de saída, execução assíncrona e caminhos com espaços/acentos).
+- Novos testes da `gui2` (catálogos puros, despacho, contrato do trabalhador e
+  montagem dos controles Flet com página dublada) e da fachada `--gui2` na CLI
+  (flag, chamada programática e encaminhamento pelos dois pontos de entrada).
+  A suíte agora tem 381 testes.
 
 ## [2.6.0] — 2026-11-12
 

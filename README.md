@@ -24,8 +24,9 @@ ou de **converter o vídeo em GIF animado** (`--gif`).
 |---|---|---|
 | Python 3.10+ | Sim | Testado em Python 3.14 |
 | FFmpeg + ffprobe | Sim | `sudo apt install ffmpeg` (Linux) |
-| Biblioteca Tk do sistema | Só p/ GUI | Manjaro/Arch: `sudo pacman -S tk` · Debian/Ubuntu: `sudo apt install python3-tk` |
-| customtkinter | Só p/ GUI | `pip install customtkinter` (já incluso no requirements.txt) |
+| Biblioteca Tk do sistema | Só p/ GUI atual | Manjaro/Arch: `sudo pacman -S tk` · Debian/Ubuntu: `sudo apt install python3-tk` |
+| customtkinter | Só p/ GUI atual | `pip install customtkinter` (já incluso no requirements.txt) |
+| flet | Só p/ GUI em migração | `pip install flet` (já incluso no requirements.txt) |
 | faster-whisper | Sim (motor primário) | `pip install faster-whisper` |
 | yt-dlp | Sim (download por URL) | `pip install yt-dlp` |
 | nvidia-cublas-cu12 | Só p/ GPU* | Ver seção [GPU NVIDIA](#gpu-nvidia-cuda) |
@@ -58,9 +59,34 @@ pip install -r requirements-gpu.txt
 ### Interface gráfica (GUI)
 
 ```bash
-python main.py           # sem argumentos: abre a janela gráfica
+python main.py           # sem argumentos: abre a janela gráfica atual
 python main.py --gui     # flag explícita para a mesma janela
+python main.py --gui2    # abre a nova interface em Flet (migração)
 ```
+
+> **Nova interface em Flet (migração):** o pacote `media_para_texto.gui2`
+> reimplementa a mesma janela com Flet 1.x, preservando o pipeline e os
+> comandos de terminal existentes. As duas interfaces podem ser usadas em
+> paralelo durante a comparação de estabilidade:
+>
+> ```bash
+> python main.py --gui2
+> python -m media_para_texto.gui2
+> ```
+>
+> Também é possível abrir a `gui2` programaticamente:
+>
+> ```python
+> from media_para_texto.cli import iniciar_interface_grafica_2
+>
+> iniciar_interface_grafica_2()  # bloqueante, como a janela antiga
+> ```
+>
+> A `gui2` reutiliza o mesmo contrato de callbacks do trabalhador: download,
+> transcrição original, tradução direta opcional, modo GIF e painel avançado
+> com as abas Ambiente/Motor/Pastas. As preferências continuam sendo as mesmas
+> (`--preferencias` na CLI). A interface customtkinter permanece como
+> referência até a migração ser concluída.
 
 - **Barra superior**: menu sanduíche (☰) com o ambiente detectado (motor,
   GPU/CPU, modelo, versões), atalhos de acesso rápido às pastas de saída
@@ -297,6 +323,7 @@ media_para_texto/
 │   ├── coleta.py        # Resolução das origens: --url / --arquivo / posicional
 │   ├── diagnostico.py   # Relatório de hardware e ferramentas (--diagnostico)
 │   ├── gif.py           # Conversão em lote para GIF animado (--gif)
+│   ├── interface.py     # Chamada explícita da GUI em Flet (--gui2)
 │   ├── relatorios.py    # Mensagens do terminal (status por arquivo, resumo do lote)
 │   ├── codigos_saida.py # Códigos de saída (0/1/2/130 — contrato p/ scripts)
 │   └── principal.py     # Orquestração da CLI e ponto de entrada main()
@@ -310,6 +337,17 @@ media_para_texto/
 │   ├── idiomas.py       # Catálogo do seletor de idioma/destino
 │   ├── pastas.py        # Abertura segura das pastas de saída no sistema
 │   └── janela.py        # Widgets e layout (rascunho do projeto)
+├── gui2/            # Nova interface gráfica em Flet (migração)
+│   ├── despacho.py      # Mesma regra de entrada, sem alterar a CLI
+│   ├── botoes.py        # Atalhos de pasta no estilo Flet
+│   ├── dropdown.py      # Fábrica dos seletores (Dropdown Material)
+│   ├── painel.py        # Painel avançado em diálogo (abas Ambiente/Motor/Pastas)
+│   ├── trabalhador.py   # Mesma ponte de pipeline em fio separado
+│   ├── formatos.py      # Catálogo do seletor de tipo de mídia
+│   ├── idiomas.py       # Catálogo do seletor de idioma/destino
+│   ├── pastas.py        # Abertura segura das pastas de saída no sistema
+│   ├── janela.py        # Layout Flet e fila thread-safe de atualizações
+│   └── __main__.py      # 'python -m media_para_texto.gui2'
 ├── configuracao.py  # Parâmetros finos de motor/dispositivo/precisão (GUI + CLI)
 ├── preferencias.py  # Persistência das escolhas do painel (JSON do usuário)
 ├── download.py      # yt-dlp: único ponto de integração (URL + destino → caminhos)
@@ -340,9 +378,12 @@ Onde estender (receita para futuras adições):
 
 - **Nova flag da CLI**: adicione em `cli/argumentos.py` (grupo temático) e
   consuma em `cli/principal.py`;
-- **Novo controle na GUI**: crie o widget em `gui/janela.py` e repasse-o por
-  parâmetro ao `gui/trabalhador.py` (que consome o backend — a GUI nunca
+- **Novo controle na GUI atual**: crie o widget em `gui/janela.py` e repasse-o
+  por parâmetro ao `gui/trabalhador.py` (que consome o backend — a GUI nunca
   reimplementa pipeline);
+- **Novo controle na GUI em Flet**: replique a mudança em `gui2/janela.py` e
+  mantenha o mesmo contrato de `gui2/trabalhador.py`; os catálogos puros
+  (`formatos.py`/`idiomas.py`) devem continuar idênticos aos da `gui/`;
 - **Novo formato de download** (formato/cookies/auth): `download.py`;
 - **Nova conversão de mídia** (GIF, recorte, compressão): `extracao/gif.py`
   (mesmo padrão de subprocess do FFmpeg) e um novo tipo em `gui/formatos.py`;
@@ -430,7 +471,7 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-331 testes organizados espelhando os módulos (um arquivo
+381 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
@@ -449,4 +490,6 @@ A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend
 dublado, sem janela e sem rede); os testes de janela e do seletor suspenso
 moderno exigem Tk + display e são **pulados automaticamente** quando
-indisponíveis (CI sem X11, Tk não instalado) — sem quebrar a suíte.
+indisponíveis (CI sem X11, Tk não instalado) — sem quebrar a suíte. A nova
+interface em Flet tem testes específicos (`tests/test_gui2_*.py`) que também
+rodam sem display: os controles são montados e a página é dublada.
