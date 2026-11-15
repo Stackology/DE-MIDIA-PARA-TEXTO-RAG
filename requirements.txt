@@ -17,6 +17,10 @@
 faster-whisper>=1.0.0
 # numpy: leitura das amostras de áudio WAV (mono 16 kHz) pelo motor faster-whisper.
 numpy>=1.24
+# pymupdf: leitura de PDFs no modo --pdf (extração de texto para .txt/.md).
+#   Leitura 100% local, sem serviços externos. Alternativa compatível:
+#   pip install pdfplumber (o programa usa o leitor disponível).
+pymupdf>=1.24
 # customtkinter: interface gráfica moderna sobre o Tkinter (módulo gui/).
 #   Exige a biblioteca Tk do sistema (Manjaro/Arch: "sudo pacman -S tk";
 #   Ubuntu/Debian: "sudo apt install python3-tk"). Sem ela, a CLI e os

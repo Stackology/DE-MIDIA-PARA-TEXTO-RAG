@@ -8,6 +8,26 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 
 ### Adicionado
 
+- **Processamento de PDFs (`--pdf`)**: novo modo da CLI que extrai o texto de
+  documentos PDF — 100% local, sem nuvem e sem APIs. O backend puro vive em
+  `core/pdf_processor.py` (extrai o texto, renderiza e grava) e a
+  orquestração na CLI em `cli/pdf.py` (coleta, lote e relatórios):
+  - `--pdf <caminho>`: arquivo ou pasta de PDFs (`--recursivo` varre as
+    subpastas);
+  - `--format txt|md`: texto puro (marcador `[Página N]`) ou Markdown
+    estruturado (front matter `origem`/`paginas`/`motor` + uma seção
+    `## Página N` por página), pronto para ingestão em bases de conhecimento
+    (ex.: Obsidian);
+  - `--output-dir <caminho>` (alias de `--pasta-saida`): pasta de destino
+    (padrão: ao lado do próprio PDF).
+  - Erros tratados com mensagem clara: PDF corrompido, PDF protegido por senha
+    (informa que é preciso desprotegê-lo) e PDF escaneado (avisa que seria
+    necessário OCR, mas ainda gera a saída). Códigos de saída: `0` sucesso,
+    `1` erro no processamento, `2` uso inválido (`--pdf` com `--gif` ou
+    `--legendar` é rejeitado).
+  - Leitura com PyMuPDF (`pymupdf`) quando disponível, senão `pdfplumber` —
+    dependência `pymupdf>=1.24` em `requirements.txt`/`pyproject.toml` e
+    extra opcional `pdf` (pdfplumber).
 - **Camada `core/` para chamadas de sistema**: `executar_comando` centraliza
   FFmpeg, ffprobe, yt-dlp e whisper.cpp com lista de argumentos (sem shell),
   stdin fechado, stdout/stderr em UTF-8 lidos em tempo real, timeout e
@@ -42,7 +62,10 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 - Novos testes da `gui2` (catálogos puros, despacho, contrato do trabalhador e
   montagem dos controles Flet com página dublada) e da fachada `--gui2` na CLI
   (flag, chamada programática e encaminhamento pelos dois pontos de entrada).
-  A suíte agora tem 381 testes.
+- Novos testes do modo `--pdf`: renderização em `.txt`/`.md`, coleta e lote na
+  CLI, roteamento e códigos de saída, além da leitura de PDFs reais (com
+  texto, escaneado, protegido por senha e corrompido) — pulados quando
+  nenhum leitor de PDF está instalado. A suíte agora tem 413 testes.
 
 ## [2.6.0] — 2026-11-12
 

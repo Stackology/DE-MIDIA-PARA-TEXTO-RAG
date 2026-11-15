@@ -29,7 +29,8 @@ def montar_parser() -> argparse.ArgumentParser:
             "com downloader integrado. Baixa mídias via URL (yt-dlp), extrai o áudio\n"
             "com FFmpeg, transcreve com IA local e gera Markdown (.md) com timestamps\n"
             "[MM:SS] e legendas (.srt) para uso em RAG. Opcionalmente queima a legenda\n"
-            "no vídeo (--legendar) ou converte o vídeo em GIF animado (--gif).\n"
+            "no vídeo (--legendar), converte o vídeo em GIF animado (--gif) ou\n"
+            "extrai o texto de PDFs (--pdf).\n"
             "100% offline: nenhuma API em nuvem."
         ),
         epilog=(
@@ -38,6 +39,7 @@ def montar_parser() -> argparse.ArgumentParser:
             "  python main.py --arquivo aula.mp4 --legendar\n"
             "  python main.py --arquivo aula.mp4 --gif\n"
             "  python main.py --url https://youtu.be/xxxx --gif --gif-largura 480\n"
+            "  python main.py --pdf documento.pdf --format md --output-dir ./notas\n"
             "  python main.py --arquivo ./gravacoes --pasta-saida ./transcricoes --recursivo\n"
             "  python main.py --url https://youtu.be/xxxx --idioma pt --modelo medium\n"
             "  python main.py --diagnostico\n"
@@ -80,13 +82,14 @@ def montar_parser() -> argparse.ArgumentParser:
         "--pasta-saida",
         "-o",
         "--saida",
+        "--output-dir",
         dest="pasta_saida",
         type=Path,
         default=None,
         metavar="PASTA",
         help=(
             "Pasta de destino dos arquivos gerados (padrão: ao lado da origem; "
-            "no modo --gif: ./midias)."
+            "no modo --gif: ./midias; no modo --pdf: a pasta do próprio PDF)."
         ),
     )
     saida.add_argument(
@@ -114,6 +117,26 @@ def montar_parser() -> argparse.ArgumentParser:
         default=LARGURA_PADRAO,
         metavar="PX",
         help=f"Largura do GIF em pixels (padrão: {LARGURA_PADRAO}).",
+    )
+
+    pdf = parser.add_argument_group("PDF")
+    pdf.add_argument(
+        "--pdf",
+        type=Path,
+        default=None,
+        metavar="CAMINHO",
+        help=(
+            "Processar um PDF (texto) em .txt ou .md, em vez de transcrever "
+            "mídia. Aceita um arquivo ou uma pasta de PDFs (use --recursivo "
+            "para varrer as subpastas)."
+        ),
+    )
+    pdf.add_argument(
+        "--format",
+        dest="formato",
+        choices=["txt", "md"],
+        default="md",
+        help="Formato de saída do modo --pdf (padrão: md, estruturado).",
     )
 
     transcricao = parser.add_argument_group("transcrição")

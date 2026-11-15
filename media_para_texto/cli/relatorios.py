@@ -8,6 +8,7 @@ Funções puras: recebem relatórios do pipeline e devolvem texto pronto.
 from __future__ import annotations
 
 from media_para_texto.cli.gif import RelatorioGif
+from media_para_texto.cli.pdf import RelatorioPdf, resumo_status
 from media_para_texto.pipeline import RelatorioProcessamento
 from media_para_texto.saida import formatar_duracao
 from media_para_texto.utils import nome_idioma
@@ -98,4 +99,45 @@ def descrever_resumo_gif(relatorios: list[RelatorioGif]) -> str:
     return (
         f"Concluído: {ok} GIF(s) gerado(s), "
         f"{pulados} pulado(s), {erros} com erro."
+    )
+
+
+def descrever_relatorio_pdf(relatorio: RelatorioPdf) -> str:
+    """
+    Compõe a linha de resumo de um PDF processado.
+
+    Args:
+        relatorio (RelatorioPdf): Relatório do arquivo.
+
+    Returns:
+        str: Mensagem de status: ok, sem texto extraível, pulado ou erro.
+    """
+    if relatorio.status == "ok":
+        return (
+            f"ok -> {relatorio.destino} "
+            f"[{relatorio.paginas} página(s), {relatorio.caracteres} caracteres]"
+        )
+    if relatorio.status == "sem_texto":
+        return f"ok -> {relatorio.destino} | AVISO: {relatorio.aviso}"
+    if relatorio.status == "pulado":
+        return f"pulado (já existe: {relatorio.destino}; use --sobrescrever)"
+    return f"ERRO: {relatorio.erro}"
+
+
+def descrever_resumo_pdf(relatorios: list[RelatorioPdf]) -> str:
+    """
+    Compõe a linha de resumo final do lote de PDFs.
+
+    Args:
+        relatorios (list[RelatorioPdf]): Relatórios de todos os arquivos.
+
+    Returns:
+        str: Mensagem com contagens de processados, sem texto, pulados e erros.
+    """
+    contagem = resumo_status(relatorios)
+    return (
+        f"Concluído: {contagem['ok']} PDF(s) processado(s), "
+        f"{contagem['sem_texto']} sem texto extraível, "
+        f"{contagem['pulado']} pulado(s), "
+        f"{contagem['erro']} com erro."
     )

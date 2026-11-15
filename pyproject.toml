@@ -43,6 +43,7 @@ dependencies = [
     "faster-whisper>=1.0.0",
     "flet>=1.1.2",
     "numpy>=1.24",
+    "pymupdf>=1.24",
     "yt-dlp>=2024.03.10",
 ]
 dynamic = ["version"]
@@ -51,6 +52,9 @@ dynamic = ["version"]
 # Bibliotecas CUDA 12 para o CTranslate2 em GPUs NVIDIA (equivalente ao
 # requirements-gpu.txt; instalar apenas quando o diagnóstico indicar).
 gpu = ["nvidia-cublas-cu12"]
+# Leitor de PDF alternativo ao PyMuPDF (usado automaticamente quando o
+# PyMuPDF não está instalado).
+pdf = ["pdfplumber>=0.11"]
 
 [project.scripts]
 # Comando 'media-para-texto' disponível após 'pip install .' (equivalente ao

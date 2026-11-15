@@ -29,6 +29,7 @@ ou de **converter o vídeo em GIF animado** (`--gif`).
 | flet | Só p/ GUI em migração | `pip install flet` (já incluso no requirements.txt) |
 | faster-whisper | Sim (motor primário) | `pip install faster-whisper` |
 | yt-dlp | Sim (download por URL) | `pip install yt-dlp` |
+| pymupdf (ou pdfplumber) | Sim p/ modo `--pdf` | `pip install pymupdf` (já incluso no requirements.txt) |
 | nvidia-cublas-cu12 | Só p/ GPU* | Ver seção [GPU NVIDIA](#gpu-nvidia-cuda) |
 | whisper.cpp | Opcional (motor alternativo) | Binário compilado + modelo GGML |
 
@@ -178,6 +179,9 @@ python main.py --arquivo aula.wav --motor whisper.cpp --modelo ~/modelos/ggml-ba
 # Traduzir a fala para inglês em vez de transcrever no idioma original
 python main.py --arquivo reuniao.mp4 --tarefa traduzir
 
+# Extrair o texto de um PDF para Markdown estruturado
+python main.py --pdf documento.pdf --format md --output-dir ./notas
+
 # Reaproveitar as escolhas de hardware salvas pela interface gráfica
 # (as flags explícitas acima têm prioridade sobre as preferências)
 python main.py --arquivo reuniao.mp4 --preferencias
@@ -239,6 +243,41 @@ python main.py --help
   longos sem retrabalho). Use `--sobrescrever` para reprocessar tudo.
 - Arquivos com o mesmo nome base (ex.: `aula.mp4` e `aula.mkv`) recebem sufixos
   automáticos (`aula.md`, `aula_2.md`).
+
+### PDFs (`--pdf`)
+
+Extrai o **texto** de documentos PDF — 100% local, sem nuvem e sem APIs.
+
+```bash
+# Markdown estruturado (front matter + uma seção por página) ao lado do PDF
+python main.py --pdf documento.pdf --format md
+
+# Texto puro em uma pasta de destino
+python main.py --pdf documento.pdf --format txt --output-dir ./notas
+
+# Lote: todos os PDFs de uma pasta (use --recursivo para as subpastas)
+python main.py --pdf ./documentos --format md --output-dir ./notas
+```
+
+- **Leitor**: PyMuPDF (`pymupdf`) quando instalado, senão `pdfplumber` — o
+  programa usa o que estiver disponível (`pip install pymupdf` ou
+  `pip install pdfplumber`).
+- **Formatos**: `--format md` (padrão) gera Markdown com front matter
+  (`origem`, `paginas`, `motor`) e uma seção `## Página N` por página —
+  pronto para ingestão em bases de conhecimento (ex.: Obsidian); `--format txt`
+  gera texto puro com o marcador `[Página N]`.
+- **Destino**: por padrão, a saída fica ao lado do PDF (`documento.pdf` →
+  `documento.md`); `--output-dir` (alias de `--pasta-saida`) define a pasta.
+- **Lotes**: PDFs já processados são **pulados** (use `--sobrescrever` para
+  regravá-los); `--recursivo` varre as subpastas.
+- **Erros tratados**: PDF **corrompido** ou com formato inválido, PDF
+  **protegido por senha** (desproteja o arquivo antes) e PDF **escaneado** (sem
+  camada de texto — o programa avisa que seria necessário OCR, mas ainda gera
+  o arquivo de saída).
+- **Códigos de saída**: `0` sucesso, `1` erro no processamento, `2` uso
+  inválido (`--pdf` com `--gif` ou `--legendar` é rejeitado).
+- Flags de transcrição (`--idioma`, `--motor`, ...) não são usadas nesse modo:
+  o PDF não passa pelo Whisper e nenhum motor é criado.
 
 ## Estratégia de adaptação de hardware
 
@@ -313,16 +352,18 @@ media_para_texto/
 ├── __init__.py      # Fachada pública: API estável do pacote inteiro
 ├── __main__.py      # Ponto de entrada 'python -m media_para_texto'
 ├── versao.py        # Versão do software (fonte única da verdade)
-├── core/            # Chamadas de sistema seguras (subprocess)
+├── core/            # Chamadas de sistema seguras (subprocess) + PDFs
 │   ├── processos.py     # executar_comando: UTF-8, streaming, timeout, returncode
 │   ├── executaveis.py   # Atalhos para FFmpeg, ffprobe e yt-dlp
 │   ├── caminhos.py      # Normalização multiplataforma com pathlib
+│   ├── pdf_processor.py # Leitura de PDFs e exportação .txt/.md (--pdf)
 │   └── excecoes.py      # Erros personalizados de execução
 ├── cli/             # Interface de linha de comando (apresentação)
 │   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem
 │   ├── coleta.py        # Resolução das origens: --url / --arquivo / posicional
 │   ├── diagnostico.py   # Relatório de hardware e ferramentas (--diagnostico)
 │   ├── gif.py           # Conversão em lote para GIF animado (--gif)
+│   ├── pdf.py           # Extração de texto de PDFs em lote (--pdf)
 │   ├── interface.py     # Chamada explícita da GUI em Flet (--gui2)
 │   ├── relatorios.py    # Mensagens do terminal (status por arquivo, resumo do lote)
 │   ├── codigos_saida.py # Códigos de saída (0/1/2/130 — contrato p/ scripts)
@@ -471,7 +512,7 @@ python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 python -m unittest discover -s tests -v
 ```
 
-381 testes organizados espelhando os módulos (um arquivo
+413 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
@@ -484,7 +525,10 @@ mensagens de terminal) e o pipeline completo com motor simulado — que também
 valida o contrato de plugabilidade de novos motores. A camada `core/` tem
 testes próprios de UTF-8, streaming de stdout/stderr, timeout, ambiente,
 códigos de saída, execução assíncrona e normalização de caminhos com espaços
-e acentos.
+e acentos. O modo `--pdf` tem testes de renderização (`.txt`/`.md`), de
+coleta/lote e de roteamento na CLI, além da leitura de PDFs reais (texto,
+escaneado, protegido por senha e corrompido) — pulados quando nenhum leitor
+está instalado.
 
 A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend

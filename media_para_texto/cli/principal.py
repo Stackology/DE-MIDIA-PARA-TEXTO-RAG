@@ -29,12 +29,19 @@ from media_para_texto.cli.interface import (
     deve_abrir_interface_grafica_2,
     iniciar_interface_grafica_2,
 )
+from media_para_texto.cli.pdf import (
+    coletar_pdfs,
+    processar_pdf_em_lote,
+)
 from media_para_texto.cli.relatorios import (
     descrever_relatorio,
     descrever_relatorio_gif,
+    descrever_relatorio_pdf,
     descrever_resumo_gif,
     descrever_resumo_lote,
+    descrever_resumo_pdf,
 )
+from media_para_texto.core.pdf_processor import ErroProcessamentoPdf
 from media_para_texto.download import ErroDownload
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.pipeline import OpcoesSaida, RelatorioProcessamento, processar_arquivo
@@ -70,11 +77,20 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--legendar não se aplica ao modo --gif.")
     if argumentos.gif and argumentos.gif_largura <= 0:
         parser.error("--gif-largura deve ser maior que zero.")
+    if argumentos.pdf and argumentos.gif:
+        parser.error("--pdf e --gif são mutuamente exclusivos.")
+    if argumentos.pdf and argumentos.legendar:
+        parser.error("--legendar não se aplica ao modo --pdf.")
 
     idioma = normalizar_idioma(argumentos.idioma, parser)
 
     if argumentos.preferencias:
         _aplicar_preferencias(argumentos)
+
+    # O modo --pdf não transcreve mídia: extrai o texto do documento e grava
+    # .txt/.md, sem criar motor nem baixar nada.
+    if argumentos.pdf:
+        return _executar_modo_pdf(argumentos)
 
     try:
         midias, _vieram_de_download = coletar_midias(argumentos, parser)
@@ -182,6 +198,65 @@ def _aplicar_preferencias(argumentos: argparse.Namespace) -> None:
         print(
             "Preferências da interface gráfica aplicadas: " + ", ".join(aplicadas)
         )
+
+
+def _executar_modo_pdf(
+    argumentos: argparse.Namespace,
+) -> int:
+    """
+    Extrai o texto dos PDFs indicados e imprime o relatório do lote.
+
+    O modo --pdf não cria motor de transcrição nem baixa mídia: apenas lê o
+    documento (localmente) e grava .txt ou .md na pasta de destino.
+
+    Args:
+        argumentos (argparse.Namespace): Argumentos já validados.
+
+    Returns:
+        int: EXIT_OK quando nenhum PDF falhou; EXIT_FALHA caso contrário.
+    """
+    try:
+        origens = coletar_pdfs(argumentos.pdf, recursivo=argumentos.recursivo)
+    except ErroProcessamentoPdf as exc:
+        print(f"Erro: {exc}", file=sys.stderr)
+        return EXIT_FALHA
+
+    if not origens:
+        print(
+            f"Nenhum PDF encontrado em '{argumentos.pdf}'.",
+            file=sys.stderr,
+        )
+        return EXIT_FALHA
+
+    pasta_saida = argumentos.pasta_saida.expanduser() if argumentos.pasta_saida else None
+    print(
+        f"Processando {len(origens)} PDF(s) para '{argumentos.formato}'"
+        + (f" em '{pasta_saida}'" if pasta_saida is not None else "")
+        + "..."
+    )
+
+    try:
+        relatorios = processar_pdf_em_lote(
+            origens,
+            formato=argumentos.formato,
+            pasta_saida=pasta_saida,
+            sobrescrever=argumentos.sobrescrever,
+        )
+    except KeyboardInterrupt:
+        print("\nInterrompido pelo usuário.")
+        return EXIT_INTERROMPIDO
+
+    for indice, relatorio in enumerate(relatorios, start=1):
+        print(
+            f"[{indice}/{len(relatorios)}] {relatorio.origem.name} ... "
+            f"{descrever_relatorio_pdf(relatorio)}",
+            flush=True,
+        )
+
+    print()
+    print(descrever_resumo_pdf(relatorios))
+
+    return EXIT_OK if all(r.status != "erro" for r in relatorios) else EXIT_FALHA
 
 
 def _executar_modo_gif(
