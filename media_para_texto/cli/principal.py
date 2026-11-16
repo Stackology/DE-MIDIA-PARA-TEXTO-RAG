@@ -41,6 +41,7 @@ from media_para_texto.cli.relatorios import (
     descrever_resumo_lote,
     descrever_resumo_pdf,
 )
+from media_para_texto.core.memoria import auditoria_memoria, deve_auditar_memoria
 from media_para_texto.core.pdf_processor import ErroProcessamentoPdf
 from media_para_texto.download import ErroDownload
 from media_para_texto.hardware import detectar_ambiente
@@ -53,15 +54,36 @@ def main(argv: list[str] | None = None) -> int:
     """
     Ponto de entrada da CLI.
 
+    Quando a flag ``--auditar-memoria`` está presente, toda a execução é
+    envolvida pela auditoria de memória (tracemalloc): ao final, o terminal
+    mostra o delta, o pico e as maiores alocações por etapa, e o relatório
+    completo é gravado em "memoria-relatorio.json" (na pasta de execução).
+
     Args:
         argv (list[str] | None): Argumentos (padrão: sys.argv[1:]).
 
     Returns:
         int: Código de saída (0 sucesso, 1 falha, 2 uso inválido, 130 interrompido).
     """
+    argumentos_brutos = sys.argv[1:] if argv is None else list(argv)
+    if deve_auditar_memoria(argumentos_brutos):
+        with auditoria_memoria(rotulo="cli"):
+            return _executar_cli(argumentos_brutos)
+    return _executar_cli(argumentos_brutos)
+
+
+def _executar_cli(argumentos_brutos: list[str]) -> int:
+    """
+    Corpo da CLI (parse -> coleta -> motor -> pipeline).
+
+    Args:
+        argumentos_brutos (list[str]): Argumentos da linha de comando.
+
+    Returns:
+        int: Código de saída (0 sucesso, 1 falha, 2 uso inválido, 130 interrompido).
+    """
     # A flag --gui2 é uma frente de apresentação: não chega ao parser nem ao
     # pipeline. A interface antiga continua sendo a padrão no ponto de entrada.
-    argumentos_brutos = sys.argv[1:] if argv is None else list(argv)
     if deve_abrir_interface_grafica_2(argumentos_brutos):
         iniciar_interface_grafica_2()
         return EXIT_OK

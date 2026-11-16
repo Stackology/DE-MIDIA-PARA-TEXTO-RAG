@@ -352,11 +352,12 @@ media_para_texto/
 ├── __init__.py      # Fachada pública: API estável do pacote inteiro
 ├── __main__.py      # Ponto de entrada 'python -m media_para_texto'
 ├── versao.py        # Versão do software (fonte única da verdade)
-├── core/            # Chamadas de sistema seguras (subprocess) + PDFs
+├── core/            # Chamadas de sistema seguras (subprocess) + PDFs + memória
 │   ├── processos.py     # executar_comando: UTF-8, streaming, timeout, returncode
 │   ├── executaveis.py   # Atalhos para FFmpeg, ffprobe e yt-dlp
 │   ├── caminhos.py      # Normalização multiplataforma com pathlib
 │   ├── pdf_processor.py # Leitura de PDFs e exportação .txt/.md (--pdf)
+│   ├── memoria.py       # Auditoria de RAM por função/módulo (tracemalloc)
 │   └── excecoes.py      # Erros personalizados de execução
 ├── cli/             # Interface de linha de comando (apresentação)
 │   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem
@@ -506,13 +507,64 @@ wget https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -P 
 python main.py aula.mp4 --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
 ```
 
+## Auditoria de memória (RAM)
+
+Ferramenta de diagnóstico para o empacotamento com PyInstaller: mede o consumo
+de memória por função/módulo, aponta picos e retenção. Usa apenas a biblioteca
+padrão (`tracemalloc` + RSS do processo) — sem frameworks de APM e sem rede.
+
+```bash
+# 1. Auditoria sob demanda, direto pela CLI
+python main.py --auditar-memoria --arquivo aula.mp4
+
+# 2. Auditoria de qualquer comando (o script roda no próprio processo)
+python -m media_para_texto.core.auditoria -- python main.py --arquivo aula.mp4
+```
+
+O relatório sai no terminal (delta, pico, duração e as maiores alocações de
+cada etapa) e é gravado em `memoria-relatorio.json`, na pasta de execução:
+
+```
+=== AUDITORIA DE MEMÓRIA (tracemalloc) ===
+execução: cli | início: 2026-11-16T18:53:21 | duração: 22.31 s
+python: 3.14.7 | pid: 80018 | RSS: 25.4 MB -> 263.6 MB (pico do processo: 398.3 MB)
+memória rastreada: 340 B -> 23.5 MB (retenção: 23.5 MB)
+
+[1] processar_arquivo  delta: +911834 B (890.5 kB)  pico: 3.6 MB  duração: 0.73 s
+      <frozen importlib._bootstrap>:491  +659115 B (643.7 kB, +7628 objetos)
+      ...
+```
+
+### Como aplicar em qualquer função
+
+```python
+from media_para_texto.core.memoria import medidor_memoria, medir_memoria
+
+# 1. Decorador (instrumenta a função) — fora da auditoria o custo é nulo
+@medir_memoria
+def processar_arquivo(origem, motor, opcoes):
+    ...
+
+@medir_memoria(rotulo="etapa de download")   # rótulo próprio
+def baixar_midia(url, destino):
+    ...
+
+# 2. Bloco de contexto (mede um trecho) — pode ser usado isolado
+with medidor_memoria("extração de áudio") as medicao:
+    extrair_audio(origem, destino)
+print(medicao.delta, medicao.pico, medicao.alocacoes)
+```
+
+O decorador só mede quando existe uma auditoria em andamento (`--auditar-memoria`
+ou `auditoria_memoria(...)`); fora dela, a chamada passa direto, sem custo.
+
 ## Testes
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-413 testes organizados espelhando os módulos (um arquivo
+436 testes organizados espelhando os módulos (um arquivo
 `test_<dominio>_<responsabilidade>.py` por módulo, com fixtures compartilhadas
 em `tests/suporte.py`) cobrem formatação de timestamps, agrupamento em blocos,
 geração de Markdown/SRT, gravação determinística, extração FFmpeg (com áudio
@@ -528,7 +580,8 @@ códigos de saída, execução assíncrona e normalização de caminhos com espa
 e acentos. O modo `--pdf` tem testes de renderização (`.txt`/`.md`), de
 coleta/lote e de roteamento na CLI, além da leitura de PDFs reais (texto,
 escaneado, protegido por senha e corrompido) — pulados quando nenhum leitor
-está instalado.
+está instalado. A auditoria de memória tem testes próprios (decorador, bloco
+de contexto, relatório em terminal e JSON, flag da CLI).
 
 A GUI tem suíte própria (`tests/test_gui_*.py`): o despacho GUI/CLI e a
 orquestração do trabalhador rodam em qualquer ambiente (com o backend

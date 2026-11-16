@@ -150,6 +150,15 @@ class TestSeletorOpcoes(unittest.TestCase):
         self._bombear()
         self.assertTrue(self.seletor.aberto)
 
+    def test_evento_de_configuracao_da_janela_nao_fecha_a_lista(self):
+        # Regressão: um evento <Configure> da janela principal (disparado
+        # pelo gerenciador de janelas ao mapear o popup) não pode fechar a
+        # lista — ela apenas se reposiciona.
+        self._abrir()
+        self.raiz.event_generate("<Configure>")
+        self._bombear()
+        self.assertTrue(self.seletor.aberto)
+
     def test_configure_values_e_command(self):
         novo_comando = mock.Mock()
         self.seletor.configure(values=["X", "Y"], command=novo_comando)

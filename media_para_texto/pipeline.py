@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from media_para_texto.core.memoria import medir_memoria
 from media_para_texto.extracao import (
     ErroExtracao,
     e_midia_suportada,
@@ -128,6 +129,7 @@ def _caminho_saida_livre(
     return caminho, caminho.exists()
 
 
+@medir_memoria
 def processar_arquivo(
     origem: Path,
     motor: MotorTranscricao,
@@ -141,6 +143,10 @@ def processar_arquivo(
     Fluxo: FFmpeg normaliza o áudio em WAV mono 16 kHz em diretório temporário
     (removido ao final), o motor STT transcreve e os geradores de saída gravam
     os arquivos definitivos na pasta de destino.
+
+    A função é instrumentada com ``@medir_memoria``: durante uma auditoria
+    (``--auditar-memoria``) o consumo de memória deste passo é medido e
+    entra no relatório; fora dela, o custo é nulo.
 
     Args:
         origem (Path): Arquivo de mídia (vídeo ou áudio) suportado.

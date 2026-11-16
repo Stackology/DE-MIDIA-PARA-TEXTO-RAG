@@ -61,6 +61,11 @@ temp_downloads/
 # Saída do modo "GIF Animado (WhatsApp)" da GUI.
 midias/
 
+# Relatório da auditoria de memória (--auditar-memoria): log local de
+# diagnóstico, gerado na pasta de execução.
+memoria-relatorio.json
+memoria-relatorio*.json
+
 # ---------------------------------------------------------------------------
 # Ambientes virtuais e artefatos de build Python
 # ---------------------------------------------------------------------------

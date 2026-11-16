@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from media_para_texto.core.memoria import medir_memoria
 from media_para_texto.utils import truncar_texto
 
 # Variável de ambiente opcional com o caminho de um arquivo de cookies exportado
@@ -175,6 +176,7 @@ def _criar_hook_progresso(
     return _hook
 
 
+@medir_memoria
 def baixar_midia(
     url: str,
     destino: Path,

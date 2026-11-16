@@ -8,6 +8,19 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 
 ### Adicionado
 
+- **Auditoria de memória RAM por função/módulo** (`core/memoria.py`): medição de
+  consumo com `tracemalloc` (delta, pico, duração e maiores alocações por
+  arquivo/linha) completada pela leitura do RSS do processo
+  (`/proc/self/status` + `resource.getrusage`). Ferramenta de diagnóstico para o
+  empacotamento com PyInstaller:
+  - `@medir_memoria` (decorador) e `medidor_memoria(...)` (bloco de contexto) —
+    fora de uma auditoria o custo é praticamente nulo;
+  - `auditoria_memoria(...)` — auditoría completa: imprime o relatório
+    estruturado no terminal e grava `memoria-relatorio.json` na pasta de
+    execução;
+  - flag `--auditar-memoria` na CLI e wrapper
+    `python -m media_para_texto.core.auditoria -- <comando>` para auditar
+    qualquer execução.
 - **Processamento de PDFs (`--pdf`)**: novo modo da CLI que extrai o texto de
   documentos PDF — 100% local, sem nuvem e sem APIs. O backend puro vive em
   `core/pdf_processor.py` (extrai o texto, renderiza e grava) e a
@@ -65,7 +78,12 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 - Novos testes do modo `--pdf`: renderização em `.txt`/`.md`, coleta e lote na
   CLI, roteamento e códigos de saída, além da leitura de PDFs reais (com
   texto, escaneado, protegido por senha e corrompido) — pulados quando
-  nenhum leitor de PDF está instalado. A suíte agora tem 413 testes.
+  nenhum leitor de PDF está instalado.
+- Novos testes da auditoria de memória (decorador, bloco de contexto, relatório
+  no terminal e em JSON, integração da flag na CLI e reconhecimento do script
+  Python no wrapper) e regressão do dropdown (um evento `<Configure>` da
+  janela não fecha mais a lista — ela apenas se reposiciona). A suíte agora
+  tem 436 testes.
 
 ## [2.6.0] — 2026-11-12
 

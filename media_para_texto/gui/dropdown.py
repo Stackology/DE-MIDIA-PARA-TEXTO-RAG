@@ -274,7 +274,7 @@ class SeletorOpcoes(ctk.CTkButton):
         popup.bind("<Button-1>", self._ao_clique_popup, add="+")
         popup.bind("<Escape>", self._ao_escape, add="+")
 
-        # Fecha a lista se a janela principal for movida ou redimensionada.
+        # A lista segue a janela principal quando ela se move.
         self._toplevel_principal = self.winfo_toplevel()
         self._id_configurar = self._toplevel_principal.bind(
             "<Configure>", self._ao_configurar_janela, add="+"
@@ -341,7 +341,7 @@ class SeletorOpcoes(ctk.CTkButton):
 
     def _ao_configurar_janela(self, evento: tkinter.Event) -> None:
         """
-        Fecha a lista quando a janela principal se move ou redimensiona.
+        Reposiciona a lista quando a janela principal se move ou redimensiona.
 
         Args:
             evento (tkinter.Event): Evento de configuração da janela.
@@ -350,7 +350,22 @@ class SeletorOpcoes(ctk.CTkButton):
             self._toplevel_principal is not None
             and evento.widget is self._toplevel_principal
         ):
-            self._fechar()
+            self._reposicionar_popup()
+
+    def _reposicionar_popup(self) -> None:
+        """Recalcula a posição do popup (segue a janela principal)."""
+        popup = self._popup
+        if popup is None or not popup.winfo_exists():
+            return
+        largura = max(self.winfo_width(), 140)
+        altura = min(
+            len(self._valores) * (_ALTURA_OPCAO + 2) + 10, _ALTURA_MAXIMA_POPUP
+        )
+        x, y = self._posicao_popup(largura, altura)
+        try:
+            popup.geometry(f"{largura}x{altura}+{x}+{y}")
+        except tkinter.TclError:
+            pass  # Popup já destruído.
 
     def _selecionar(self, valor: str) -> None:
         """

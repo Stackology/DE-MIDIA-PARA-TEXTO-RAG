@@ -247,6 +247,15 @@ def montar_parser() -> argparse.ArgumentParser:
         ),
     )
     diversos.add_argument(
+        "--auditar-memoria",
+        action="store_true",
+        help=(
+            "Auditar o uso de memória da execução (tracemalloc): mede o "
+            "delta e o pico de RAM por etapa e grava "
+            "'memoria-relatorio.json' na pasta de execução."
+        ),
+    )
+    diversos.add_argument(
         "--diagnostico",
         action="store_true",
         help="Exibir o relatório de hardware e sair (sem transcrever).",
