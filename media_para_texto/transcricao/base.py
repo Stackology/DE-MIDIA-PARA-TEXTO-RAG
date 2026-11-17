@@ -65,6 +65,10 @@ class OpcoesMotor:
         tarefa (str): "transcrever" (idioma original) ou "traduzir" (saída em inglês).
         threads (int | None): Núcleos de CPU a usar em motores CPU. None usa o padrão.
         caminho_whispercpp (str | None): Caminho explícito do binário do whisper.cpp.
+        permitir_download_modelo (bool): Se True, o faster-whisper pode baixar
+            o modelo do Hugging Face quando ele não estiver no cache local.
+            Padrão False (Zero Trust): nada é baixado implicitamente; o erro
+            orienta a usar ``--baixar-modelo``.
     """
 
     motor: str = "auto"
@@ -75,6 +79,7 @@ class OpcoesMotor:
     tarefa: str = "transcrever"
     threads: int | None = None
     caminho_whispercpp: str | None = None
+    permitir_download_modelo: bool = False
 
 
 class ErroMotor(RuntimeError):

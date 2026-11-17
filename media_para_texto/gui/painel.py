@@ -190,6 +190,7 @@ class PainelAvancado:
         )
         self.var_precisao = tkinter.StringVar(value=OPCION_PRECISAO_PADRAO.rotulo)
         self.var_modelo = tkinter.StringVar(value=OPCION_MODELO_PADRAO.rotulo)
+        self.var_download_modelo = tkinter.BooleanVar(value=False)
 
         self.seletor_motor = self._criar_seletor(
             aba,
@@ -234,20 +235,32 @@ class PainelAvancado:
         self.entrada_threads.bind("<Return>", lambda _evento: self._ao_alterar())
         self.entrada_threads.bind("<FocusOut>", lambda _evento: self._ao_alterar())
 
+        # Opt-in explícito: por padrão, nenhum modelo é baixado da internet.
+        self.caixa_download_modelo = ctk.CTkCheckBox(
+            aba,
+            text="Permitir download de modelos ausentes do cache local",
+            variable=self.var_download_modelo,
+            command=lambda: self._ao_alterar(),
+        )
+        self.caixa_download_modelo.grid(
+            row=5, column=0, columnspan=2, sticky="w", padx=20, pady=(6, 0)
+        )
+
         ctk.CTkLabel(
             aba,
             text=(
                 "As escolhas valem para as próximas execuções e são aplicadas ao "
                 "motor quando a transcrição começa (fora do fio da interface). "
                 "O motor whisper.cpp exige um modelo GGML local (equivalente ao "
-                "--modelo da CLI)."
+                "--modelo da CLI). Sem o download autorizado, o faster-whisper "
+                "só usa modelos já presentes no cache local."
             ),
             justify="left",
             anchor="w",
             wraplength=560,
             text_color=("gray40", "gray60"),
         ).grid(
-            row=5, column=0, columnspan=2, sticky="ew", padx=20, pady=(14, 20)
+            row=6, column=0, columnspan=2, sticky="ew", padx=20, pady=(14, 20)
         )
 
     def _criar_seletor(
@@ -350,6 +363,7 @@ class PainelAvancado:
                 precisao=self.var_precisao.get(),
                 modelo=self.var_modelo.get(),
                 threads=self.entrada_threads.get(),
+                permitir_download_modelo=bool(self.var_download_modelo.get()),
             )
         except ValueError as exc:
             self.rotulo_comando.configure(
@@ -404,6 +418,7 @@ class PainelAvancado:
         self.entrada_threads.delete(0, "end")
         if configuracao.threads is not None:
             self.entrada_threads.insert(0, str(configuracao.threads))
+        self.var_download_modelo.set(configuracao.permitir_download_modelo)
         self._atualizar_comando()
 
     def atualizar_ambiente(self, texto: str) -> None:

@@ -14,7 +14,10 @@ from unittest import mock
 import media_para_texto.transcricao.motor_faster_whisper as motor_faster_whisper
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
-from media_para_texto.transcricao.motor_faster_whisper import ler_wav_mono_16k
+from media_para_texto.transcricao.motor_faster_whisper import (
+    MotorFasterWhisper,
+    ler_wav_mono_16k,
+)
 from media_para_texto.transcricao.motor_whisper_cpp import (
     _converter_tempo_srt_segundos,
     _extrair_idioma,
@@ -275,6 +278,68 @@ class TestCriarMotor(unittest.TestCase):
 
             resolvido = _resolver_modelo_faster_whisper(opcoes, ambiente)
             self.assertEqual(resolvido, str(modelo_local))
+
+
+class TestDownloadDeModelo(unittest.TestCase):
+    """Verifica o opt-in explícito para baixar modelos do faster-whisper."""
+
+    def _criar_motor(self, **extra: object) -> MotorFasterWhisper:
+        """Cria o motor em CPU com o carregador real substituído por um dublê."""
+        return MotorFasterWhisper(
+            modelo="modelo-de-teste-inexistente",
+            dispositivo="cpu",
+            tipo_computacao="int8",
+            idioma=None,
+            **extra,  # type: ignore[arg-type]
+        )
+
+    def test_sem_opt_in_falha_quando_modelo_nao_esta_no_cache(self):
+        with mock.patch(
+            "faster_whisper.utils.download_model",
+            side_effect=OSError("ausente no cache"),
+        ), mock.patch("faster_whisper.WhisperModel") as modelo_mock:
+            with self.assertRaises(ErroMotor) as contexto:
+                self._criar_motor()
+
+        # Nada é carregado e a mensagem ensina como autorizar o download.
+        modelo_mock.assert_not_called()
+        mensagem = str(contexto.exception)
+        self.assertIn("cache local", mensagem)
+        self.assertIn("--baixar-modelo", mensagem)
+
+    def test_modelo_em_cache_carrega_sem_rede(self):
+        with mock.patch(
+            "faster_whisper.utils.download_model", return_value="/cache/modelo"
+        ) as download_mock, mock.patch("faster_whisper.WhisperModel") as modelo_mock:
+            self._criar_motor()
+
+        download_mock.assert_called_once_with(
+            "modelo-de-teste-inexistente", local_files_only=True
+        )
+        self.assertTrue(modelo_mock.call_args.kwargs["local_files_only"])
+
+    def test_opt_in_autoriza_o_download(self):
+        with mock.patch(
+            "faster_whisper.utils.download_model"
+        ) as download_mock, mock.patch("faster_whisper.WhisperModel") as modelo_mock:
+            self._criar_motor(permitir_download_modelo=True)
+
+        download_mock.assert_not_called()
+        self.assertFalse(modelo_mock.call_args.kwargs["local_files_only"])
+
+    def test_caminho_local_dispensa_checagem_de_cache(self):
+        with tempfile.TemporaryDirectory() as pasta, mock.patch(
+            "faster_whisper.utils.download_model"
+        ) as download_mock, mock.patch("faster_whisper.WhisperModel") as modelo_mock:
+            MotorFasterWhisper(
+                modelo=pasta,
+                dispositivo="cpu",
+                tipo_computacao="int8",
+                idioma=None,
+            )
+
+        download_mock.assert_not_called()
+        self.assertTrue(modelo_mock.call_args.kwargs["local_files_only"])
 
 
 if __name__ == "__main__":

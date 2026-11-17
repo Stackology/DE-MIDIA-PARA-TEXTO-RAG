@@ -39,6 +39,9 @@ _REGEX_CONFIANCA = re.compile(r"p\s*=\s*([0-9]*\.?[0-9]+)")
 
 _URL_MODELOS = "https://huggingface.co/ggerganov/whisper.cpp"
 
+#: Tempo limite da transcrição (6 h): modelos grandes em CPU podem demorar.
+TIMEOUT_TRANSCRICAO_SEGUNDOS = 21600.0
+
 
 def localizar_binario_whisper_cpp(
     caminho_explícito: str | None = None,
@@ -309,6 +312,7 @@ class MotorWhisperCpp(MotorTranscricao):
         try:
             resultado = executar_comando(
                 comando,
+                timeout=TIMEOUT_TRANSCRICAO_SEGUNDOS,
                 mesclar_saida=True,
                 verificar=False,
                 descricao="whisper.cpp",

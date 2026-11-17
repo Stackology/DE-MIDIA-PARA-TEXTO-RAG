@@ -68,6 +68,41 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 - **Dependência `flet>=1.1.2`** em `requirements.txt` e `pyproject.toml` para a
   nova interface em migração.
 
+### Segurança
+
+- **Ingestão Zero Trust de mídias e PDFs** (`core/ingestao.py`): antes de
+  qualquer FFmpeg ou leitor, o arquivo é resolvido com `Path.resolve()` e
+  contido na raiz varrida (`is_relative_to`); symlinks que apontam para fora
+  são bloqueados; nomes vindos de metadados são sanitizados
+  (`core/caminhos.sanitizar_nome_arquivo`, sem caracteres de controle,
+  separadores ou nomes reservados do Windows); a assinatura é conferida por
+  magic bytes (`%PDF-`, `ftyp` em MP4/M4A, `ID3`/frame sync em MP3,
+  `RIFF...WAVE`); arquivos vazios são rejeitados e há teto de tamanho (8 GiB
+  para mídia e 512 MiB para PDF, ajustáveis por
+  `MEDIA_PARA_TEXTO_LIMITE_MIDIA_MB`/`MEDIA_PARA_TEXTO_LIMITE_PDF_MB`;
+  legendas até 64 MiB). URLs de download aceitam apenas `http`/`https`.
+- **Timeouts rígidos em processos externos**: `executar_comando` passou a usar
+  `TIMEOUT_PADRAO_SEGUNDOS = 300` por omissão; extração de áudio (2 h),
+  conversão para GIF (1 h), queima de legendas e whisper.cpp (6 h) passam
+  limites explícitos. Nenhuma ferramenta externa pode mais bloquear a CLI ou a
+  GUI indefinidamente.
+- **Download de modelos apenas com opt-in**: o faster-whisper consulta o cache
+  local com `download_model(..., local_files_only=True)` e falha com instruções
+  quando o modelo não está disponível. A flag `--baixar-modelo` (CLI) ou a
+  caixa **Permitir download de modelos ausentes do cache local** no painel
+  avançado (GUI) autoriza o download; a preferência é persistida junto com as
+  demais escolhas.
+
+### Alterado
+
+- **Streaming e baixo consumo de memória**: PDFs são processados página a
+  página e gravados incrementalmente em arquivo temporário; o WAV é convertido
+  para `float32` em blocos pré-alocados (guarda de ~2 GiB / ~9,3 h a 16 kHz) e
+  o SRT do whisper.cpp é lido linha a linha. As saídas de texto usam escrita
+  atômica (`core/escrita.py`: temporário exclusivo + `fsync` + `os.replace`),
+  preservando o arquivo anterior se a execução falhar no meio; `gc.collect()` é
+  chamado entre PDFs no lote.
+
 ### Testes
 
 - Novos testes da camada `core/` (UTF-8, streaming, timeout, ambiente, códigos
@@ -82,8 +117,12 @@ versionamento [SemVer](https://semver.org/). A versão corrente vive em
 - Novos testes da auditoria de memória (decorador, bloco de contexto, relatório
   no terminal e em JSON, integração da flag na CLI e reconhecimento do script
   Python no wrapper) e regressão do dropdown (um evento `<Configure>` da
-  janela não fecha mais a lista — ela apenas se reposiciona). A suíte agora
-  tem 436 testes.
+  janela não fecha mais a lista — ela apenas se reposiciona).
+- Novos testes de ingestão Zero Trust (assinaturas por magic bytes, tetos de
+  tamanho, symlinks externos e sanitização de nomes), do streaming de PDF/WAV/
+  SRT (com pico de memória medido por `tracemalloc`), da escrita atômica e do
+  gate de download de modelos (cache local, opt-in, flag e caixa do painel).
+  A suíte agora tem 496 testes.
 
 ## [2.6.0] — 2026-11-12
 

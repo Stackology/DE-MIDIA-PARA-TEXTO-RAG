@@ -172,6 +172,15 @@ def montar_parser() -> argparse.ArgumentParser:
         ),
     )
     transcricao.add_argument(
+        "--baixar-modelo",
+        action="store_true",
+        help=(
+            "Permitir que o faster-whisper baixe o modelo do Hugging Face "
+            "quando ele não estiver no cache local. Sem esta flag, a execução "
+            "falha com instruções (nada é baixado implicitamente)."
+        ),
+    )
+    transcricao.add_argument(
         "--dispositivo",
         default="auto",
         choices=["auto", "cuda", "cpu"],

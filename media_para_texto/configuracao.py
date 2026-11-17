@@ -143,6 +143,8 @@ class ConfiguracaoAvancada:
         tipo_computacao (str | None): Precisão de cálculo; None = automático.
         modelo (str | None): Tamanho do modelo; None = automático.
         threads (int | None): Núcleos de CPU em execução CPU; None = automático.
+        permitir_download_modelo (bool): Se True, o faster-whisper pode baixar
+            o modelo ausente do cache; False (padrão) exige o modelo local.
     """
 
     motor: str = "auto"
@@ -150,6 +152,7 @@ class ConfiguracaoAvancada:
     tipo_computacao: str | None = None
     modelo: str | None = None
     threads: int | None = None
+    permitir_download_modelo: bool = False
 
     def para_opcoes_motor(
         self,
@@ -174,6 +177,7 @@ class ConfiguracaoAvancada:
             idioma=idioma,
             tarefa=tarefa,
             threads=self.threads,
+            permitir_download_modelo=self.permitir_download_modelo,
         )
 
     def para_argumentos_cli(self) -> dict[str, str]:
@@ -194,6 +198,9 @@ class ConfiguracaoAvancada:
             argumentos["--modelo"] = self.modelo
         if self.threads is not None:
             argumentos["--threads"] = str(self.threads)
+        if self.permitir_download_modelo:
+            # Flag booleana (store_true): valor vazio vira só o nome da flag.
+            argumentos["--baixar-modelo"] = ""
         return argumentos
 
     def comando_cli(self, url: str | None = None) -> str:
@@ -210,7 +217,7 @@ class ConfiguracaoAvancada:
         if url:
             partes.append(f'--url "{url}"')
         for flag, valor in self.para_argumentos_cli().items():
-            partes.append(f"{flag} {valor}")
+            partes.append(f"{flag} {valor}" if valor else flag)
         return " ".join(partes)
 
     def para_dicionario(self) -> dict[str, object]:
@@ -226,6 +233,7 @@ class ConfiguracaoAvancada:
             "tipo_computacao": self.tipo_computacao,
             "modelo": self.modelo,
             "threads": self.threads,
+            "permitir_download_modelo": self.permitir_download_modelo,
         }
 
     def resumo(self, ambiente: AmbienteHardware | None = None) -> str:
@@ -280,6 +288,8 @@ class ConfiguracaoAvancada:
             partes.append(f"modelo {self.modelo}")
         if self.threads is not None:
             partes.append(f"threads {self.threads}")
+        if self.permitir_download_modelo:
+            partes.append("download de modelos permitido")
         return " · ".join(partes)
 
     def validar(self) -> None:
@@ -394,6 +404,7 @@ def configuracao_de_rotulos(
     precisao: str,
     modelo: str,
     threads: str | None = None,
+    permitir_download_modelo: bool = False,
 ) -> ConfiguracaoAvancada:
     """
     Monta a configuração a partir dos rótulos exibidos nos seletores.
@@ -404,6 +415,8 @@ def configuracao_de_rotulos(
         precisao (str): Rótulo da precisão escolhida.
         modelo (str): Rótulo do modelo escolhido.
         threads (str | None): Núcleos de CPU digitados (vazio = automático).
+        permitir_download_modelo (bool): Estado da caixa "Permitir download de
+            modelos" (padrão False = exige modelo no cache local).
 
     Returns:
         ConfiguracaoAvancada: Configuração equivalente às escolhas da tela.
@@ -426,6 +439,7 @@ def configuracao_de_rotulos(
         tipo_computacao=precisao_por_rotulo(precisao).codigo,
         modelo=modelo_por_rotulo(modelo).codigo,
         threads=nucleos,
+        permitir_download_modelo=bool(permitir_download_modelo),
     )
     configuracao.validar()
     return configuracao

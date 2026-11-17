@@ -134,6 +134,7 @@ def _executar_cli(argumentos_brutos: list[str]) -> int:
         tarefa=argumentos.tarefa,
         threads=argumentos.threads,
         caminho_whispercpp=argumentos.caminho_whispercpp,
+        permitir_download_modelo=argumentos.baixar_modelo,
     )
 
     try:
@@ -216,6 +217,9 @@ def _aplicar_preferencias(argumentos: argparse.Namespace) -> None:
     if argumentos.threads is None and configuracao.threads is not None:
         argumentos.threads = configuracao.threads
         aplicadas.append(f"--threads {configuracao.threads}")
+    if not argumentos.baixar_modelo and configuracao.permitir_download_modelo:
+        argumentos.baixar_modelo = True
+        aplicadas.append("--baixar-modelo")
     if aplicadas:
         print(
             "Preferências da interface gráfica aplicadas: " + ", ".join(aplicadas)

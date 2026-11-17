@@ -83,6 +83,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
         self.assertIsNone(CONFIGURACAO_PADRAO.tipo_computacao)
         self.assertIsNone(CONFIGURACAO_PADRAO.modelo)
         self.assertIsNone(CONFIGURACAO_PADRAO.threads)
+        self.assertFalse(CONFIGURACAO_PADRAO.permitir_download_modelo)
 
     def test_para_opcoes_motor_repassa_os_parametros(self):
         configuracao = ConfiguracaoAvancada(
@@ -91,6 +92,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
             tipo_computacao="int8_float16",
             modelo="medium",
             threads=8,
+            permitir_download_modelo=True,
         )
         opcoes = configuracao.para_opcoes_motor(idioma="pt", tarefa="traduzir")
         self.assertEqual(opcoes.motor, "faster-whisper")
@@ -100,6 +102,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
         self.assertEqual(opcoes.threads, 8)
         self.assertEqual(opcoes.idioma, "pt")
         self.assertEqual(opcoes.tarefa, "traduzir")
+        self.assertTrue(opcoes.permitir_download_modelo)
 
     def test_padrao_gera_opcoes_equivalentes_a_cli(self):
         opcoes = CONFIGURACAO_PADRAO.para_opcoes_motor()
@@ -118,6 +121,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
             tipo_computacao="int8",
             modelo="small",
             threads=4,
+            permitir_download_modelo=True,
         )
         self.assertEqual(
             configuracao.para_argumentos_cli(),
@@ -127,6 +131,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
                 "--tipo-computacao": "int8",
                 "--modelo": "small",
                 "--threads": "4",
+                "--baixar-modelo": "",
             },
         )
 
@@ -137,6 +142,13 @@ class TestConfiguracaoAvancada(unittest.TestCase):
         self.assertIn("https://youtu.be/x", comando)
         self.assertIn("--dispositivo cuda", comando)
         self.assertNotIn("--motor", comando)
+
+    def test_comando_cli_flag_booleana_sem_valor_sobrando(self):
+        configuracao = ConfiguracaoAvancada(permitir_download_modelo=True)
+        comando = configuracao.comando_cli()
+        self.assertIn("--baixar-modelo", comando.split())
+        self.assertNotIn("--baixar-modelo  ", comando)
+        self.assertFalse(comando.endswith(" "))
 
     def test_resumo_resolve_o_automatico_com_o_ambiente(self):
         ambiente = AmbienteHardware(
@@ -178,7 +190,10 @@ class TestConfiguracaoAvancada(unittest.TestCase):
 
     def test_dicionario_espelha_os_campos(self):
         configuracao = ConfiguracaoAvancada(
-            motor="whisper.cpp", dispositivo="cpu", threads=2
+            motor="whisper.cpp",
+            dispositivo="cpu",
+            threads=2,
+            permitir_download_modelo=True,
         )
         self.assertEqual(
             configuracao.para_dicionario(),
@@ -188,6 +203,7 @@ class TestConfiguracaoAvancada(unittest.TestCase):
                 "tipo_computacao": None,
                 "modelo": None,
                 "threads": 2,
+                "permitir_download_modelo": True,
             },
         )
 
@@ -202,12 +218,14 @@ class TestConfiguracaoDeRotulos(unittest.TestCase):
             precisao="int8_float16",
             modelo="medium",
             threads="8",
+            permitir_download_modelo=True,
         )
         self.assertEqual(configuracao.motor, "faster-whisper")
         self.assertEqual(configuracao.dispositivo, "cuda")
         self.assertEqual(configuracao.tipo_computacao, "int8_float16")
         self.assertEqual(configuracao.modelo, "medium")
         self.assertEqual(configuracao.threads, 8)
+        self.assertTrue(configuracao.permitir_download_modelo)
 
     def test_threads_vazio_deixa_o_automatico(self):
         configuracao = configuracao_de_rotulos(

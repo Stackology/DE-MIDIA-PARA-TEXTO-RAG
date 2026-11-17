@@ -42,6 +42,11 @@ CODIFICACAO_SAIDA = "utf-8"
 #: consoles antigos do Windows podem emitir bytes fora do UTF-8.
 TRATAMENTO_ERROS = "replace"
 
+#: Tempo limite padrão (segundos) de um processo externo que não informe um
+#: valor próprio. Evita que uma ferramenta travada bloqueie a CLI/GUI para
+#: sempre; operações longas (FFmpeg, whisper.cpp) passam limites explícitos.
+TIMEOUT_PADRAO_SEGUNDOS = 300.0
+
 
 @dataclass(frozen=True)
 class ResultadoComando:
@@ -323,7 +328,7 @@ def executar_comando(
     cmd: Sequence[str | os.PathLike[str]],
     *,
     cwd: str | os.PathLike[str] | None = None,
-    timeout: float | None = None,
+    timeout: float | None = TIMEOUT_PADRAO_SEGUNDOS,
     ambiente: Mapping[str, str] | None = None,
     ao_stdout: Callable[[str], None] | None = None,
     ao_stderr: Callable[[str], None] | None = None,
@@ -350,7 +355,9 @@ def executar_comando(
         cmd (Sequence[str | os.PathLike[str]]): Lista de argumentos; o primeiro
             item é o executável.
         cwd (str | os.PathLike[str] | None): Diretório de trabalho do processo.
-        timeout (float | None): Tempo máximo em segundos; None = sem limite.
+        timeout (float | None): Tempo máximo em segundos. O padrão é
+            ``TIMEOUT_PADRAO_SEGUNDOS`` (5 min); None desativa o limite e deve
+            ser usado apenas por quem realmente não tem prazo.
         ambiente (Mapping[str, str] | None): Variáveis de ambiente extras.
         ao_stdout (Callable[[str], None] | None): Callback por linha de stdout.
         ao_stderr (Callable[[str], None] | None): Callback por linha de stderr
@@ -481,7 +488,7 @@ async def executar_comando_async(
     cmd: Sequence[str | os.PathLike[str]],
     *,
     cwd: str | os.PathLike[str] | None = None,
-    timeout: float | None = None,
+    timeout: float | None = TIMEOUT_PADRAO_SEGUNDOS,
     ambiente: Mapping[str, str] | None = None,
     ao_stdout: Callable[[str], None] | None = None,
     ao_stderr: Callable[[str], None] | None = None,
@@ -502,7 +509,8 @@ async def executar_comando_async(
         cmd (Sequence[str | os.PathLike[str]]): Lista de argumentos; o primeiro
             item é o executável.
         cwd (str | os.PathLike[str] | None): Diretório de trabalho do processo.
-        timeout (float | None): Tempo máximo em segundos; None = sem limite.
+        timeout (float | None): Tempo máximo em segundos. O padrão é
+            ``TIMEOUT_PADRAO_SEGUNDOS`` (5 min); None desativa o limite.
         ambiente (Mapping[str, str] | None): Variáveis de ambiente extras.
         ao_stdout (Callable[[str], None] | None): Callback por linha de stdout.
         ao_stderr (Callable[[str], None] | None): Callback por linha de stderr

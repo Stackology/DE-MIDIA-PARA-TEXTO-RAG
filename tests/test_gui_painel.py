@@ -123,6 +123,21 @@ class TestPainelAvancado(unittest.TestCase):
         self.assertEqual(len(self.mudancas), 1)
         self.assertEqual(self.mudancas[0].threads, 6)
 
+    def test_caixa_de_download_publica_a_autorizacao(self):
+        self.painel.var_download_modelo.set(True)
+        self.painel._ao_alterar()
+        self._bombear()
+
+        self.assertEqual(len(self.mudancas), 1)
+        self.assertTrue(self.mudancas[0].permitir_download_modelo)
+        self.assertIn("--baixar-modelo", self.painel.rotulo_comando.cget("text"))
+
+    def test_atualizar_configuracao_reflete_a_autorizacao(self):
+        self.painel.atualizar_configuracao(
+            self.painel._configuracao.__class__(permitir_download_modelo=True)
+        )
+        self.assertTrue(self.painel.var_download_modelo.get())
+
     def test_restaurar_padroes_volta_tudo_para_automatico(self):
         self.painel.seletor_dispositivo._selecionar("GPU (CUDA)")
         self.painel.entrada_threads.insert(0, "6")

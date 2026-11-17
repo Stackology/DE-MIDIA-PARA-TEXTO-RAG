@@ -31,6 +31,9 @@ EXTENSAO_VIDEO_SAIDA = ".mp4"
 #: Teto para o arquivo de legendas (texto): 64 MiB é folgado para qualquer SRT.
 LIMITE_LEGENDA_BYTES = 64 * 1024 * 1024
 
+#: Tempo limite da queima (6 h): re-codificação de vídeos longos é demorada.
+TIMEOUT_QUEIMA_LEGENDA_SEGUNDOS = 21600.0
+
 
 class ErroLegenda(RuntimeError):
     """Erro de queima de legenda (FFmpeg ausente, filtro indisponível, falha de codificação)."""
@@ -155,6 +158,7 @@ def queimar_legendas(
             resultado = executar_ffmpeg(
                 comando,
                 cwd=pasta_temporaria,
+                timeout=TIMEOUT_QUEIMA_LEGENDA_SEGUNDOS,
                 verbose=verbose,
                 verificar=False,
             )

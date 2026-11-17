@@ -198,6 +198,49 @@ def ler_wav_mono_16k(caminho_wav: Path) -> np.ndarray:
     return amostras
 
 
+def _exigir_modelo_em_cache(modelo: str) -> None:
+    """
+    Garante que o modelo esteja disponível localmente, sem acessar a rede.
+
+    O faster-whisper baixa modelos do Hugging Face automaticamente quando o
+    nome não está no cache. Este projeto adota Zero Trust: download só acontece
+    com opt-in explícito (``--baixar-modelo`` ou caixa no painel avançado).
+    A checagem usa ``download_model(..., local_files_only=True)``, que consulta
+    apenas o cache local e nunca abre conexão.
+
+    Args:
+        modelo (str): Nome do tamanho ("tiny" a "large-v3") ou caminho local.
+
+    Raises:
+        ErroMotor: Se o modelo não estiver no cache local, com instruções para
+            autorizar o download ou informar um caminho manual.
+    """
+    # Caminho local já convertido: nada a baixar (o carregador valida depois).
+    if Path(modelo).expanduser().is_dir():
+        return
+
+    try:
+        from faster_whisper.utils import download_model
+    except ImportError as exc:  # pragma: no cover - importado antes na classe
+        raise ErroMotor(
+            "Biblioteca 'faster-whisper' não instalada. Instale com:\n"
+            "    pip install faster-whisper"
+        ) from exc
+
+    try:
+        download_model(modelo, local_files_only=True)
+    except Exception as exc:
+        raise ErroMotor(
+            f"O modelo '{modelo}' não está no cache local e o download "
+            "automático está desativado (padrão Zero Trust).\n"
+            "Para baixá-lo agora:\n"
+            "  - CLI: use --baixar-modelo\n"
+            "  - GUI: marque 'Permitir download de modelos' no painel avançado\n"
+            "Ou baixe manualmente e informe o caminho local em --modelo.\n"
+            f"Detalhe: {exc}"
+        ) from exc
+
+
 class MotorFasterWhisper(MotorTranscricao):
     """
     Motor STT via faster-whisper, carregado uma única vez por lote.
@@ -218,6 +261,7 @@ class MotorFasterWhisper(MotorTranscricao):
         idioma: str | None,
         tarefa: str = "transcrever",
         threads: int | None = None,
+        permitir_download_modelo: bool = False,
     ) -> None:
         """
         Carrega o modelo Whisper convertido para CTranslate2.
@@ -230,10 +274,14 @@ class MotorFasterWhisper(MotorTranscricao):
             idioma (str | None): Código ISO forçado; None detecta automaticamente por arquivo.
             tarefa (str): "transcrever" ou "traduzir" (saída em inglês).
             threads (int | None): Threads de CPU a usar quando dispositivo="cpu".
+            permitir_download_modelo (bool): Se True, autoriza o download do
+                modelo quando ele não estiver no cache local. Padrão False:
+                a execução falha com instruções, sem acesso à rede.
 
         Raises:
             ErroMotor: Se a biblioteca faster-whisper não estiver instalada, se o
-                dispositivo CUDA não estiver disponível ou se o modelo não carregar.
+                dispositivo CUDA não estiver disponível, se o modelo não estiver
+                no cache local (sem opt-in) ou se não puder ser carregado.
         """
         try:
             from faster_whisper import WhisperModel
@@ -261,6 +309,10 @@ class MotorFasterWhisper(MotorTranscricao):
             except Exception as exc:
                 raise ErroMotor(f"Falha ao consultar suporte CUDA: {exc}") from exc
 
+        # Zero Trust: sem opt-in, o modelo precisa já estar no cache local.
+        if not permitir_download_modelo:
+            _exigir_modelo_em_cache(modelo)
+
         # Em CPU, limitar threads evita sobrecarga de contexto em máquinas modestas.
         argumentos_extra: dict[str, int] = {}
         if dispositivo == "cpu" and threads:
@@ -271,6 +323,7 @@ class MotorFasterWhisper(MotorTranscricao):
                 modelo,
                 device=dispositivo,
                 compute_type=tipo_computacao,
+                local_files_only=not permitir_download_modelo,
                 **argumentos_extra,
             )
         except Exception as exc:
@@ -284,6 +337,7 @@ class MotorFasterWhisper(MotorTranscricao):
         self.tarefa = tarefa
         self._idioma = idioma
         self._tarefa = _TAREFAS.get(tarefa, "transcribe")
+        self._permitir_download_modelo = permitir_download_modelo
 
     def transcrever(
         self,

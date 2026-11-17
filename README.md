@@ -52,8 +52,11 @@ pip install -r requirements.txt
 pip install -r requirements-gpu.txt
 ```
 
-> O primeiro uso de cada modelo de transcrição baixa os pesos do Hugging Face
-> (uma única vez) e mantém cache local; depois disso a execução é totalmente offline.
+> **Modelos e privacidade:** nada é baixado implicitamente. Se o modelo de
+> transcrição ainda não estiver no cache local, a execução falha com instruções;
+> autorize o download com `--baixar-modelo` (CLI) ou com a caixa **Permitir
+> download de modelos** no painel avançado (GUI). Depois do primeiro download,
+> a execução é totalmente offline.
 
 ## Uso
 
@@ -102,10 +105,11 @@ python main.py --gui2    # abre a nova interface em Flet (migração)
 - **Painel de configurações avançadas (☰ Menu)**: janela com abas —
   **Ambiente** (hardware detectado e botão "Atualizar detecção", com a varredura
   sempre em segundo plano), **Motor** (motor, dispositivo, precisão de
-  cálculo, modelo e núcleos da CPU) e **Pastas** (atalhos de saída). As
-  escolhas são aplicadas ao motor na próxima execução, salvas em disco e
-  reaproveitadas pela CLI com `--preferencias`; o rodapé do painel mostra o
-  comando de terminal equivalente.
+  cálculo, modelo, núcleos da CPU e a caixa **Permitir download de modelos
+  ausentes do cache local**) e **Pastas** (atalhos de saída). As escolhas são
+  aplicadas ao motor na próxima execução, salvas em disco e reaproveitadas pela
+  CLI com `--preferencias`; o rodapé do painel mostra o comando de terminal
+  equivalente.
 - **Atalhos de pastas**: os botões da barra superior e do painel avançado
   compartilham o mesmo construtor e delegam a abertura ao utilitário
   multiplataforma `gui/pastas.py` (`os.startfile` / `open` / `xdg-open`), com
@@ -172,6 +176,9 @@ python main.py --arquivo entrevista.mp3 --idioma auto
 
 # Executar em CPU (mesmo havendo GPU), com modelo leve
 python main.py --arquivo entrevista.mp3 --dispositivo cpu --modelo tiny
+
+# Autorizar o download do modelo ausente do cache local (opt-in explícito)
+python main.py --arquivo entrevista.mp3 --modelo medium --baixar-modelo
 
 # Usar o motor whisper.cpp com um modelo GGML
 python main.py --arquivo aula.wav --motor whisper.cpp --modelo ~/modelos/ggml-base.bin
@@ -296,9 +303,10 @@ automaticamente — motor C/C++ leve, otimizado para instruções de CPU como AV
 
 A tabela acima é o padrão, mas cada decisão pode ser **ajustada**:
 - na interface gráfica, na aba **Motor** do painel de configurações avançadas
-  (☰ Menu) — motor, dispositivo, precisão de cálculo, modelo e núcleos da CPU;
-- no terminal, com `--motor`, `--dispositivo`, `--tipo-computacao`, `--modelo`
-  e `--threads` (as mesmas opções do painel);
+  (☰ Menu) — motor, dispositivo, precisão de cálculo, modelo, núcleos da CPU e
+  autorização de download de modelos;
+- no terminal, com `--motor`, `--dispositivo`, `--tipo-computacao`, `--modelo`,
+  `--threads` e `--baixar-modelo` (as mesmas opções do painel);
 - com `--preferencias`, que reaproveita na linha de comando as escolhas salvas
   pela interface (as flags explícitas têm prioridade).
 

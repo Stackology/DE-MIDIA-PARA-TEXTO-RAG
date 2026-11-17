@@ -28,6 +28,9 @@ from media_para_texto.utils import truncar_texto
 #: Largura padrão do GIF (altura calculada proporcionalmente pelo FFmpeg).
 LARGURA_PADRAO = 320
 
+#: Tempo limite da conversão (1 h): GIFs longos podem demorar, mas não infinito.
+TIMEOUT_CONVERSAO_GIF_SEGUNDOS = 3600.0
+
 
 class ErroConversaoGif(RuntimeError):
     """Erro na conversão para GIF (FFmpeg ausente, entrada ilegível ou falha)."""
@@ -47,6 +50,7 @@ def _executar(comando: list[str], verbose: bool) -> None:
     try:
         resultado = executar_ffmpeg(
             comando,
+            timeout=TIMEOUT_CONVERSAO_GIF_SEGUNDOS,
             verbose=verbose,
             verificar=False,
         )

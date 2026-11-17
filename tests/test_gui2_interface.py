@@ -354,6 +354,22 @@ class TestPainelFlet(unittest.TestCase):
         self.assertIn("Opção inválida", self.painel.rotulo_comando.value)
         self.assertEqual(self.painel.rotulo_comando.color, ft.Colors.ERROR)
 
+    def test_caixa_de_download_publica_a_autorizacao(self):
+        self.painel.caixa_download_modelo.value = True
+        self.painel._ao_alterar()
+
+        self.assertEqual(len(self.mudancas), 1)
+        self.assertTrue(self.mudancas[0].permitir_download_modelo)
+        self.assertIn("--baixar-modelo", self.painel.rotulo_comando.value)
+
+    def test_atualizar_configuracao_reflete_a_autorizacao(self):
+        from media_para_texto.configuracao import ConfiguracaoAvancada
+
+        self.painel.atualizar_configuracao(
+            ConfiguracaoAvancada(permitir_download_modelo=True)
+        )
+        self.assertTrue(self.painel.caixa_download_modelo.value)
+
     def test_restaurar_padroes_publica_configuracao_padrao(self):
         from media_para_texto.configuracao import ConfiguracaoAvancada
 

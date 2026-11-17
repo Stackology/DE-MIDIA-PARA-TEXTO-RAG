@@ -68,12 +68,16 @@ def carregar_preferencias(caminho: Path | None = None) -> ConfiguracaoAvancada:
 
     try:
         threads = dados.get("threads")
+        permitir_download = dados.get("permitir_download_modelo", False)
         configuracao = ConfiguracaoAvancada(
             motor=str(dados.get("motor") or "auto"),
             dispositivo=str(dados.get("dispositivo") or "auto"),
             tipo_computacao=dados.get("tipo_computacao") or None,
             modelo=dados.get("modelo") or None,
             threads=int(threads) if threads is not None else None,
+            permitir_download_modelo=(
+                permitir_download if isinstance(permitir_download, bool) else False
+            ),
         )
         configuracao.validar()
     except (TypeError, ValueError):

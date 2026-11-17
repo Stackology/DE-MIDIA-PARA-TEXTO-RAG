@@ -34,6 +34,15 @@ class TestPadroesDoParser(unittest.TestCase):
     def test_gif_padrao_desligado(self):
         self.assertFalse(self.argumentos.gif)
 
+    def test_baixar_modelo_padrao_desligado(self):
+        self.assertFalse(self.argumentos.baixar_modelo)
+
+    def test_flag_baixar_modelo(self):
+        argumentos = self.parser.parse_args(
+            ["--arquivo", "x.mp4", "--baixar-modelo"]
+        )
+        self.assertTrue(argumentos.baixar_modelo)
+
     def test_gif_largura_padrao(self):
         self.assertEqual(self.argumentos.gif_largura, 320)
 
@@ -125,6 +134,21 @@ class TestPreferenciasDaInterface(unittest.TestCase):
         self.assertIsNone(argumentos.tipo_computacao)
         self.assertIsNone(argumentos.modelo)
         self.assertIsNone(argumentos.threads)
+        self.assertFalse(argumentos.baixar_modelo)
+
+    def test_preferencia_de_download_ativa_a_flag(self):
+        from media_para_texto.cli import principal
+        from media_para_texto.configuracao import ConfiguracaoAvancada
+
+        argumentos = montar_parser().parse_args(["--arquivo", "x.mp4"])
+        with mock.patch.object(
+            principal,
+            "carregar_preferencias",
+            return_value=ConfiguracaoAvancada(permitir_download_modelo=True),
+        ):
+            principal._aplicar_preferencias(argumentos)
+
+        self.assertTrue(argumentos.baixar_modelo)
 
 
 if __name__ == "__main__":

@@ -84,6 +84,7 @@ from media_para_texto.core.pdf_processor import (
 )
 from media_para_texto.core.processos import (
     CODIFICACAO_SAIDA,
+    TIMEOUT_PADRAO_SEGUNDOS,
     ResultadoComando,
     executar_comando,
     executar_comando_async,
@@ -102,6 +103,7 @@ __all__ = [
     "STATUS_OK",
     "STATUS_PULADO",
     "STATUS_SEM_TEXTO",
+    "TIMEOUT_PADRAO_SEGUNDOS",
     "YTDLP",
     "AlocacaoMemoria",
     "Assinatura",

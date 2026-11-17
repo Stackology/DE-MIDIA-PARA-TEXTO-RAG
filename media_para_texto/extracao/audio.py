@@ -22,6 +22,10 @@ from media_para_texto.core.ingestao import (
 )
 from media_para_texto.utils import truncar_texto
 
+#: Tempo limite da extração (2 h): cobre mídias longas e impede que um FFmpeg
+#: travado bloqueie a execução para sempre.
+TIMEOUT_EXTRACAO_AUDIO_SEGUNDOS = 7200.0
+
 
 class ErroExtracao(RuntimeError):
     """Erro de extração de áudio (arquivo ilegível, sem fluxo de áudio, FFmpeg ausente)."""
@@ -85,6 +89,7 @@ def extrair_audio(
         # disponível no resultado para compor a mensagem de erro.
         resultado = executar_ffmpeg(
             comando,
+            timeout=TIMEOUT_EXTRACAO_AUDIO_SEGUNDOS,
             verbose=verbose,
             verificar=False,
         )

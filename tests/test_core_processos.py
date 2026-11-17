@@ -8,12 +8,14 @@ UTF-8, streaming de stdout/stderr, timeout, ambiente e códigos de saída.
 
 from __future__ import annotations
 
+import inspect
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from media_para_texto.core import (
+    TIMEOUT_PADRAO_SEGUNDOS,
     ErroComando,
     ErroComandoFalhou,
     ErroComandoInvalido,
@@ -24,6 +26,19 @@ from media_para_texto.core import (
     executar_comando_async,
 )
 from media_para_texto.core.executaveis import executar_ytdlp
+
+
+class TestTimeoutPadrao(unittest.TestCase):
+    """Garante que nenhum processo externo fique sem prazo por omissão."""
+
+    def test_constante_vale_cinco_minutos(self):
+        self.assertEqual(TIMEOUT_PADRAO_SEGUNDOS, 300.0)
+
+    def test_assinaturas_usam_o_timeout_padrao(self):
+        for funcao in (executar_comando, executar_comando_async):
+            with self.subTest(funcao=funcao.__name__):
+                padrao = inspect.signature(funcao).parameters["timeout"].default
+                self.assertEqual(padrao, TIMEOUT_PADRAO_SEGUNDOS)
 
 
 class TestExecucaoSincrona(unittest.TestCase):

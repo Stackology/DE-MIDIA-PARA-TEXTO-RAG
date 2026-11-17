@@ -41,10 +41,20 @@ class TestPreferencias(unittest.TestCase):
             tipo_computacao="float16",
             modelo="medium",
             threads=6,
+            permitir_download_modelo=True,
         )
         gravado = salvar_preferencias(configuracao, self.arquivo)
         self.assertEqual(gravado, self.arquivo)
         self.assertEqual(carregar_preferencias(self.arquivo), configuracao)
+
+    def test_download_de_modelo_invalido_e_ignorado(self):
+        self.arquivo.parent.mkdir(parents=True, exist_ok=True)
+        self.arquivo.write_text(
+            json.dumps({"permitir_download_modelo": "sim"}),
+            encoding="utf-8",
+        )
+        configuracao = carregar_preferencias(self.arquivo)
+        self.assertFalse(configuracao.permitir_download_modelo)
 
     def test_arquivo_ausente_devolve_padrao(self):
         self.assertEqual(

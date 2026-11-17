@@ -237,6 +237,12 @@ class PainelAvancado:
             on_submit=lambda _evento: self._ao_alterar(),
             on_blur=lambda _evento: self._ao_alterar(),
         )
+        # Opt-in explícito: por padrão, nenhum modelo é baixado da internet.
+        self.caixa_download_modelo = ft.Checkbox(
+            label="Permitir download de modelos ausentes do cache local",
+            value=False,
+            on_change=lambda _evento: self._ao_alterar(),
+        )
 
         return ft.Container(
             padding=16,
@@ -256,11 +262,14 @@ class PainelAvancado:
                         ],
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
+                    self.caixa_download_modelo,
                     ft.Text(
                         "As escolhas valem para as próximas execuções e são "
                         "aplicadas ao motor quando a transcrição começa (fora do "
                         "fio da interface). O motor whisper.cpp exige um modelo "
-                        "GGML local (equivalente ao --modelo da CLI).",
+                        "GGML local (equivalente ao --modelo da CLI). Sem o "
+                        "download autorizado, o faster-whisper só usa modelos "
+                        "já presentes no cache local.",
                         color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
                 ],
@@ -354,6 +363,7 @@ class PainelAvancado:
                 precisao=str(self.seletor_precisao.value),
                 modelo=str(self.seletor_modelo.value),
                 threads=self.entrada_threads.value,
+                permitir_download_modelo=bool(self.caixa_download_modelo.value),
             )
         except ValueError as exc:
             self.rotulo_comando.value = f"Opção inválida: {exc}"
@@ -404,6 +414,7 @@ class PainelAvancado:
         self.entrada_threads.value = (
             str(configuracao.threads) if configuracao.threads is not None else ""
         )
+        self.caixa_download_modelo.value = configuracao.permitir_download_modelo
         self._atualizar_comando()
 
     def atualizar_ambiente(self, texto: str) -> None:

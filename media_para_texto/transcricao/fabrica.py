@@ -91,7 +91,9 @@ def criar_motor(
         modelo: None aplica o recomendado ao hardware (GPU: small/medium em
             float16; CPU: tiny/base em int8); caminho existente é tratado como
             modelo local;
-        tipo_computacao: None aplica float16 em CUDA e int8 em CPU.
+        tipo_computacao: None aplica float16 em CUDA e int8 em CPU;
+        permitir_download_modelo: False (padrão) exige o modelo no cache local;
+            True autoriza o faster-whisper a baixá-lo do Hugging Face.
 
     Args:
         opcoes (OpcoesMotor): Configurações solicitadas pelo usuário.
@@ -132,6 +134,7 @@ def criar_motor(
             idioma=opcoes.idioma,
             tarefa=opcoes.tarefa,
             threads=opcoes.threads,
+            permitir_download_modelo=opcoes.permitir_download_modelo,
         )
 
     # whisper.cpp exige caminho explícito de modelo GGML (sem download automático).
