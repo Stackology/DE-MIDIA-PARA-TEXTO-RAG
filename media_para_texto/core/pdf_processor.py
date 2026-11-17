@@ -25,7 +25,16 @@ import importlib.util
 from dataclasses import dataclass
 from pathlib import Path
 
-from media_para_texto.core.caminhos import ErroCaminho, preparar_diretorio
+from media_para_texto.core.caminhos import (
+    ErroCaminho,
+    nome_seguro,
+    preparar_diretorio,
+)
+from media_para_texto.core.ingestao import (
+    ErroIngestao,
+    limite_pdf_bytes,
+    validar_arquivo,
+)
 from media_para_texto.versao import __versao__
 
 #: Formato de saída em texto puro.
@@ -146,6 +155,39 @@ def motor_pdf_disponivel() -> str | None:
     return None
 
 
+def _validar_entrada(caminho: Path) -> Path:
+    """
+    Aplica a barreira Zero Trust a um PDF de entrada.
+
+    A extensão é conferida antes da barreira genérica para preservar a
+    mensagem específica do modo --pdf ("Extensão inválida"). Em seguida,
+    valida-se existência, tipo, tamanho (teto de PDF) e magic bytes ``%PDF-``.
+
+    Args:
+        caminho (Path): PDF informado pelo usuário.
+
+    Returns:
+        Path: Caminho absoluto, resolvido e validado.
+
+    Raises:
+        ErroProcessamentoPdf: Se a extensão não for .pdf ou a barreira de
+            ingestão rejeitar o arquivo.
+    """
+    original = Path(caminho).expanduser()
+    if original.suffix.lower() != ".pdf":
+        raise ErroProcessamentoPdf(
+            f"Extensão inválida: '{original.name}' (esperado um arquivo .pdf)."
+        )
+    try:
+        return validar_arquivo(
+            original,
+            extensoes={".pdf"},
+            limite_bytes=limite_pdf_bytes(),
+        )
+    except ErroIngestao as exc:
+        raise ErroProcessamentoPdf(str(exc)) from exc
+
+
 def extrair_paginas(caminho: Path) -> ExtracaoPdf:
     """
     Extrai o texto de cada página de um PDF.
@@ -158,18 +200,11 @@ def extrair_paginas(caminho: Path) -> ExtracaoPdf:
 
     Raises:
         ErroProcessamentoPdf: Se o arquivo não existir, não for um PDF,
-            estiver corrompido, estiver protegido por senha ou se nenhum
-            leitor de PDF estiver instalado.
+            estiver vazio, exceder o teto de tamanho, não tiver a assinatura
+            ``%PDF-``, estiver corrompido, estiver protegido por senha ou se
+            nenhum leitor de PDF estiver instalado.
     """
-    origem = Path(caminho).expanduser()
-    if not origem.exists():
-        raise ErroProcessamentoPdf(f"Arquivo não encontrado: '{origem}'.")
-    if not origem.is_file():
-        raise ErroProcessamentoPdf(f"Não é um arquivo: '{origem}'.")
-    if origem.suffix.lower() != ".pdf":
-        raise ErroProcessamentoPdf(
-            f"Extensão inválida: '{origem.name}' (esperado um arquivo .pdf)."
-        )
+    origem = _validar_entrada(caminho)
     motor = motor_pdf_disponivel()
     if motor is None:
         raise ErroProcessamentoPdf(
@@ -278,7 +313,7 @@ def processar_pdf(
             f"Formato desconhecido: '{formato}'. Use {' ou '.join(FORMATOS_PDF)}."
         )
 
-    arquivo = Path(origem).expanduser()
+    arquivo = _validar_entrada(origem)
     try:
         destino_pasta = (
             preparar_diretorio(pasta_saida, descricao="saída")
@@ -287,7 +322,9 @@ def processar_pdf(
         )
     except ErroCaminho as exc:
         raise ErroProcessamentoPdf(str(exc)) from exc
-    destino = destino_pasta / f"{arquivo.stem}.{formato_normalizado}"
+    # O nome de saída deriva do nome do arquivo (fonte não confiável): passa
+    # pela higienização para impedir traversal e caracteres inválidos.
+    destino = destino_pasta / f"{nome_seguro(arquivo.stem)}.{formato_normalizado}"
 
     if destino.exists() and not sobrescrever:
         return ResultadoPdf(

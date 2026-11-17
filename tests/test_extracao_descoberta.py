@@ -56,6 +56,23 @@ class TestDescoberta(unittest.TestCase):
         for extensao in (".mp4", ".mkv", ".mp3", ".wav", ".flac", ".m4a"):
             self.assertIn(extensao, EXTENSOES_SUPORTADAS)
 
+    def test_symlink_externo_e_ignorado(self):
+        with tempfile.TemporaryDirectory() as externo_str:
+            externo = Path(externo_str) / "externo.mp4"
+            externo.write_bytes(b"x")
+            link = self.raiz / "atalho_externo.mp4"
+            link.symlink_to(externo)
+
+            nomes = [caminho.name for caminho in descobrir_midias(self.raiz)]
+        self.assertNotIn("atalho_externo.mp4", nomes)
+
+    def test_symlink_interno_e_incluido(self):
+        link = self.raiz / "atalho_interno.mp4"
+        link.symlink_to(self.raiz / "video_b.mp4")
+
+        nomes = [caminho.name for caminho in descobrir_midias(self.raiz)]
+        self.assertIn("atalho_interno.mp4", nomes)
+
 
 if __name__ == "__main__":
     unittest.main()

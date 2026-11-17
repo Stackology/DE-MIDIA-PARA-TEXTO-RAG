@@ -41,7 +41,9 @@ class TestComandosGif(unittest.TestCase):
         self._pasta = tempfile.TemporaryDirectory()
         self.raiz = Path(self._pasta.name)
         self.entrada = self.raiz / "video.mp4"
-        self.entrada.write_bytes(b"x")
+        # Cabeçalho MP4 mínimo (ftyp nos bytes 4-8): passa pela barreira de
+        # ingestão; o FFmpeg real é dublado nos testes de comando.
+        self.entrada.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 8)
         self.saida = self.raiz / "saida.gif"
 
     def tearDown(self):

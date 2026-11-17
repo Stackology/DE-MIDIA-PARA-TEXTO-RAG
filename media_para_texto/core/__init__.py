@@ -19,8 +19,10 @@ from media_para_texto.core.caminhos import (
     ErroCaminho,
     caminho_para_argumento,
     localizar_executavel,
+    nome_seguro,
     preparar_diretorio,
     resolver_caminho,
+    sanitizar_nome_arquivo,
 )
 from media_para_texto.core.excecoes import (
     ErroComando,
@@ -28,6 +30,15 @@ from media_para_texto.core.excecoes import (
     ErroComandoInvalido,
     ErroExecutavelNaoEncontrado,
     ErroTempoEsgotado,
+)
+from media_para_texto.core.ingestao import (
+    ASSINATURAS_POR_EXTENSAO,
+    Assinatura,
+    ErroIngestao,
+    limite_midia_bytes,
+    limite_pdf_bytes,
+    validar_arquivo,
+    validar_assinatura,
 )
 from media_para_texto.core.executaveis import (
     FFMPEG,
@@ -77,6 +88,7 @@ from media_para_texto.core.processos import (
 )
 
 __all__ = [
+    "ASSINATURAS_POR_EXTENSAO",
     "CODIFICACAO_SAIDA",
     "FFMPEG",
     "FFPROBE",
@@ -90,10 +102,13 @@ __all__ = [
     "STATUS_SEM_TEXTO",
     "YTDLP",
     "AlocacaoMemoria",
-    "ErroCaminho",    "ErroComando",
+    "Assinatura",
+    "ErroCaminho",
+    "ErroComando",
     "ErroComandoFalhou",
     "ErroComandoInvalido",
     "ErroExecutavelNaoEncontrado",
+    "ErroIngestao",
     "ErroProcessamentoPdf",
     "ErroTempoEsgotado",
     "ExtracaoPdf",
@@ -113,15 +128,21 @@ __all__ = [
     "executar_ytdlp",
     "extrair_paginas",
     "formatar_bytes",
+    "limite_midia_bytes",
+    "limite_pdf_bytes",
     "localizar_executavel",
     "medidor_memoria",
     "medir_memoria",
     "memoria_rss",
     "motor_pdf_disponivel",
+    "nome_seguro",
     "pico_rss",
     "preparar_diretorio",
     "processar_pdf",
     "resolver_caminho",
+    "sanitizar_nome_arquivo",
     "texto_para_markdown",
     "texto_para_txt",
+    "validar_arquivo",
+    "validar_assinatura",
 ]

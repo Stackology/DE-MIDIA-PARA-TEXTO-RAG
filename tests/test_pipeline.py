@@ -171,9 +171,18 @@ class TestProcessarArquivo(unittest.TestCase):
         self.assertEqual(relatorio.status, "erro")
         self.assertIn("não suportada", relatorio.erro)
 
-    def test_erro_de_extracao_e_reportado(self):
+    def test_arquivo_sem_assinatura_e_rejeitado_antes_do_ffmpeg(self):
+        # Zero Trust: um .mp4 que não tem magic bytes de MP4 nem chega ao FFmpeg.
         falso_mp4 = self.raiz / "quebrado.mp4"
         falso_mp4.write_text("não é mídia", encoding="utf-8")
+        relatorio = processar_arquivo(falso_mp4, MotorFalso(), OpcoesSaida(destino=self.destino))
+        self.assertEqual(relatorio.status, "erro")
+        self.assertIn("Assinatura inválida", relatorio.erro)
+
+    def test_erro_de_extracao_e_reportado(self):
+        # Assinatura válida, conteúdo corrompido: a falha agora vem do FFmpeg.
+        falso_mp4 = self.raiz / "quebrado.mp4"
+        falso_mp4.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"lixo" * 100)
         relatorio = processar_arquivo(falso_mp4, MotorFalso(), OpcoesSaida(destino=self.destino))
         self.assertEqual(relatorio.status, "erro")
         self.assertIn("Falha ao extrair", relatorio.erro)

@@ -17,11 +17,19 @@ from media_para_texto.core import (
     ErroExecutavelNaoEncontrado,
     executar_ffmpeg,
 )
+from media_para_texto.core.ingestao import (
+    ErroIngestao,
+    limite_midia_bytes,
+    validar_arquivo,
+)
 from media_para_texto.utils import truncar_texto
 
 # Extensão e sufixo padrão do vídeo legendado gerado.
 SUFIXO_VIDEO_LEGENDADO = "_legendado"
 EXTENSAO_VIDEO_SAIDA = ".mp4"
+
+#: Teto para o arquivo de legendas (texto): 64 MiB é folgado para qualquer SRT.
+LIMITE_LEGENDA_BYTES = 64 * 1024 * 1024
 
 
 class ErroLegenda(RuntimeError):
@@ -102,18 +110,32 @@ def queimar_legendas(
         Path: Caminho do vídeo legendado gerado.
 
     Raises:
-        ErroLegenda: Se o FFmpeg não existir, o SRT estiver ilegível ou a
-            codificação falhar.
+        ErroLegenda: Se o FFmpeg não existir, o vídeo ou o SRT não passarem
+            pela barreira de ingestão (vazio, acima do teto, assinatura
+            inválida ou link externo) ou a codificação falhar.
     """
     if shutil.which("ffmpeg") is None:
         raise ErroLegenda(
             "Executável 'ffmpeg' não encontrado. Instale-o (ex.: 'sudo apt install ffmpeg')."
         )
-    if not caminho_srt.is_file():
-        raise ErroLegenda(f"Arquivo de legendas não encontrado: '{caminho_srt}'.")
 
-    destino = caminho_saida or caminho_video.with_name(
-        caminho_video.stem + SUFIXO_VIDEO_LEGENDADO + EXTENSAO_VIDEO_SAIDA
+    try:
+        video = validar_arquivo(
+            caminho_video,
+            limite_bytes=limite_midia_bytes(),
+        )
+        # SRT é texto puro: não há magic bytes, mas tamanho e contenção valem.
+        validar_arquivo(
+            caminho_srt,
+            extensoes={".srt"},
+            limite_bytes=LIMITE_LEGENDA_BYTES,
+            exigir_assinatura=False,
+        )
+    except ErroIngestao as exc:
+        raise ErroLegenda(str(exc)) from exc
+
+    destino = caminho_saida or video.with_name(
+        video.stem + SUFIXO_VIDEO_LEGENDADO + EXTENSAO_VIDEO_SAIDA
     )
     destino.parent.mkdir(parents=True, exist_ok=True)
 
@@ -125,7 +147,7 @@ def queimar_legendas(
         shutil.copyfile(caminho_srt, srt_temporario)
 
         comando = _comando_queima(
-            caminho_video.resolve(),
+            video,
             srt_temporario.name,
             destino.resolve(),
         )

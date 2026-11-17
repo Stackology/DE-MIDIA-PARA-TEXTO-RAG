@@ -25,9 +25,38 @@ EXTENSOES_SUPORTADAS: frozenset[str] = frozenset(
 )
 
 
+def _symlink_externo(caminho: Path, raiz_resolvida: Path) -> bool:
+    """
+    Informa se um link simbólico aponta para fora da pasta varrida.
+
+    A varredura trata a pasta informada como fronteira de confiança: um link
+    que resolve para fora dela poderia trazer conteúdo arbitrário do sistema
+    para o lote. Links internos (atalhos dentro da própria árvore) continuam
+    válidos.
+
+    Args:
+        caminho (Path): Candidato encontrado na varredura.
+        raiz_resolvida (Path): Pasta varrida, já resolvida.
+
+    Returns:
+        bool: True quando é um symlink cujo alvo sai da raiz (deve ser ignorado).
+    """
+    if not caminho.is_symlink():
+        return False
+    try:
+        return not caminho.resolve(strict=False).is_relative_to(raiz_resolvida)
+    except OSError:
+        return True
+
+
 def descobrir_midias(pasta: Path, recursivo: bool = False) -> list[Path]:
     """
     Descobre arquivos de mídia suportados dentro de uma pasta.
+
+    A listagem é apenas por extensão (barata e determinística); a validação
+    profunda — magic bytes, tamanho e contenção — acontece na entrada do
+    pipeline (``core.ingestao``). Links simbólicos que apontam para fora da
+    pasta varrida são ignorados (Zero Trust).
 
     Args:
         pasta (Path): Pasta de origem a varrer.
@@ -40,11 +69,14 @@ def descobrir_midias(pasta: Path, recursivo: bool = False) -> list[Path]:
     if not pasta.is_dir():
         return []
 
+    raiz_resolvida = pasta.resolve(strict=False)
     candidatos = pasta.rglob("*") if recursivo else pasta.iterdir()
     midias = [
         caminho
         for caminho in candidatos
-        if caminho.is_file() and caminho.suffix.lower() in EXTENSOES_SUPORTADAS
+        if caminho.is_file()
+        and caminho.suffix.lower() in EXTENSOES_SUPORTADAS
+        and not _symlink_externo(caminho, raiz_resolvida)
     ]
     return sorted(midias, key=lambda c: str(c).lower())
 

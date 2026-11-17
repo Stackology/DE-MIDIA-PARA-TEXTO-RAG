@@ -13,8 +13,10 @@ from media_para_texto.core import (
     ErroCaminho,
     caminho_para_argumento,
     localizar_executavel,
+    nome_seguro,
     preparar_diretorio,
     resolver_caminho,
+    sanitizar_nome_arquivo,
 )
 
 
@@ -93,6 +95,56 @@ class TestLocalizarExecutavel(unittest.TestCase):
         encontrado = localizar_executavel(nome)
         self.assertIsNotNone(encontrado)
         self.assertEqual(Path(encontrado).name, nome)
+
+
+class TestNomeSeguro(unittest.TestCase):
+    """Verifica a higienização de nomes vindos de fontes não confiáveis."""
+
+    def test_preserva_nome_comum_com_acentos(self):
+        self.assertEqual(nome_seguro("aula de história.mp4"), "aula de história.mp4")
+
+    def test_remove_separadores_de_caminho(self):
+        nome = nome_seguro("../../etc/passwd")
+        self.assertNotIn("/", nome)
+        self.assertNotIn("\\", nome)
+        self.assertFalse(nome.startswith(".."))
+
+    def test_remove_caracteres_de_controle(self):
+        self.assertEqual(nome_seguro("aula\x00\x1f.mp4"), "aula__.mp4")
+
+    def test_nome_vazio_usa_reserva(self):
+        self.assertEqual(nome_seguro("   ...   "), "arquivo")
+
+    def test_nome_reservado_do_windows_recebe_prefixo(self):
+        self.assertEqual(nome_seguro("CON"), "_CON")
+
+    def test_limite_preserva_extensao(self):
+        nome = nome_seguro("a" * 300 + ".mp4", limite=40)
+        self.assertLessEqual(len(nome), 40)
+        self.assertTrue(nome.endswith(".mp4"))
+
+    def test_limite_invalido_gera_erro(self):
+        with self.assertRaises(ValueError):
+            nome_seguro("aula.mp4", limite=0)
+
+
+class TestSanitizarNomeArquivo(unittest.TestCase):
+    """Verifica a contenção do caminho gerado a partir de um nome bruto."""
+
+    def test_nome_comum_fica_na_pasta(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            base = Path(pasta_str)
+            destino = sanitizar_nome_arquivo(base, "normal.md")
+            self.assertEqual(destino, (base / "normal.md").resolve())
+
+    def test_tentativa_de_traversal_fica_contida(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            base = Path(pasta_str)
+            destino = sanitizar_nome_arquivo(base, "../../fora.md")
+            self.assertTrue(destino.is_relative_to(base.resolve()))
+            # Não há separador de caminho: ".." só aparece como texto no nome.
+            self.assertNotIn("/", destino.name)
+            self.assertNotIn("\\", destino.name)
 
 
 if __name__ == "__main__":

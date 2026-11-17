@@ -11,6 +11,7 @@ informa a pasta de destino e recebe os caminhos de volta.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -19,10 +20,28 @@ from media_para_texto.cli.codigos_saida import EXIT_FALHA, EXIT_USO
 from media_para_texto.download import baixar_midia
 from media_para_texto.extracao import descobrir_midias, e_midia_suportada
 
-# Pasta onde a CLI grava os downloads (relativa ao diretório de execução),
-# conforme o fluxo definido no projeto. A escolha do destino é daqui — o
-# módulo de download apenas recebe o diretório e devolve os caminhos.
+# Pasta padrão onde a CLI grava os downloads (relativa ao diretório de
+# execução), conforme o fluxo definido no projeto. A escolha do destino é
+# daqui — o módulo de download apenas recebe o diretório e devolve os caminhos.
 PASTA_DOWNLOADS = Path("temp_downloads")
+
+#: Variável de ambiente que sobrescreve a pasta padrão de downloads.
+VARIAVEL_PASTA_DOWNLOADS = "MEDIA_PARA_TEXTO_DOWNLOADS"
+
+
+def resolver_pasta_downloads() -> Path:
+    """
+    Resolve a pasta de downloads da CLI.
+
+    O padrão do projeto é ``temp_downloads`` ao lado do diretório de execução,
+    mas o usuário pode apontar outro local (ex.: disco com mais espaço) via
+    ``MEDIA_PARA_TEXTO_DOWNLOADS``, sem editar código.
+
+    Returns:
+        Path: Pasta de destino, com ``~`` expandido.
+    """
+    valor = os.environ.get(VARIAVEL_PASTA_DOWNLOADS)
+    return Path(valor).expanduser() if valor else PASTA_DOWNLOADS
 
 
 def normalizar_idioma(valor: str, parser: argparse.ArgumentParser) -> str | None:
@@ -80,7 +99,7 @@ def coletar_midias(
 
     if argumentos.url:
         print(f"Baixando mídia de: {argumentos.url}")
-        midias = baixar_midia(argumentos.url, PASTA_DOWNLOADS)
+        midias = baixar_midia(argumentos.url, resolver_pasta_downloads())
         for caminho in midias:
             print(f"  baixado: {caminho}")
         return midias, True

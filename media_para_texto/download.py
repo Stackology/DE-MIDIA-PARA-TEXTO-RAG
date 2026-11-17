@@ -28,6 +28,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from media_para_texto.core.memoria import medir_memoria
 from media_para_texto.utils import truncar_texto
@@ -50,6 +51,37 @@ _AUDIO_COM_PERDA = frozenset({"mp3", "m4a", "opus"})
 
 class ErroDownload(RuntimeError):
     """Erro de download de mídia (yt-dlp ausente, URL inválida, falha de rede)."""
+
+
+def _validar_url(url: str) -> str:
+    """
+    Valida a URL antes de entregá-la ao yt-dlp.
+
+    Apenas HTTP/HTTPS com host são aceitos: esquemas locais (``file:``,
+    ``data:``) e protocolos arbitrários poderiam fazer o yt-dlp ler arquivos
+    locais ou acionar handlers inesperados. A validação é feita antes do
+    import da biblioteca, para falhar cedo e sem rede.
+
+    Args:
+        url (str): Endereço informado pelo usuário.
+
+    Returns:
+        str: URL normalizada (sem espaços nas bordas).
+
+    Raises:
+        ErroDownload: Se a URL for vazia, não tiver host ou usar esquema
+            diferente de http/https.
+    """
+    valor = (url or "").strip()
+    if not valor:
+        raise ErroDownload("URL vazia: informe um endereço http(s) válido.")
+    partes = urlsplit(valor)
+    if partes.scheme.lower() not in {"http", "https"} or not partes.netloc:
+        raise ErroDownload(
+            "URL inválida: apenas endereços http(s) são aceitos "
+            f"(recebido: '{truncar_texto(valor, limite=120)}')."
+        )
+    return valor
 
 
 def versao_ytdlp() -> str | None:
@@ -104,10 +136,16 @@ def _montar_opcoes(destino: Path, formato_video: str = "mp4") -> dict[str, Any]:
     Args de configuração:
         - outtmpl    -> nome do arquivo baseado no título da mídia (sanitizado
                         pelo próprio yt-dlp), limitado a 80 caracteres;
+        - restrictfilenames / windowsfilenames -> o título vindo de metadados
+                        é reduzido a ASCII seguro e a nomes portáveis, sem
+                        separadores de caminho (defesa contra path traversal);
         - format     -> melhor vídeo+áudio combinados (necessário quando houver
                         queima de legendas; o áudio embutido serve à transcrição);
         - merge_output_format -> o resultado é unificado no formato de vídeo
                         pedido (mp4/mkv/webm/mov);
+        - socket_timeout / retries / fragment_retries -> limites rígidos de
+                        rede, para que uma conexão travada não bloqueie o
+                        processo indefinidamente;
         - cookiefile -> cookies do navegador (quando YTDLP_COOKIES estiver
                         definida), para plataformas que exigem autenticação.
 
@@ -130,12 +168,20 @@ def _montar_opcoes(destino: Path, formato_video: str = "mp4") -> dict[str, Any]:
     opcoes: dict[str, Any] = {
         # Nome determinístico e seguro derivado do título da mídia.
         "outtmpl": str(destino / f"%(title).{_LIMITE_TITULO}s.%(ext)s"),
+        # Metadados não são confiáveis: força ASCII, sem espaços nem
+        # separadores de caminho (path traversal via título malicioso).
+        "restrictfilenames": True,
+        "windowsfilenames": True,
         "format": "bv*+ba/b",
         "merge_output_format": formato_video,
         # Progresso do download exibido no terminal (feedback ao usuário).
         "quiet": False,
         "noprogress": False,
         "noplaylist": False,
+        # Limites rígidos de rede: uma conexão morta não trava o processo.
+        "socket_timeout": 30,
+        "retries": 3,
+        "fragment_retries": 3,
     }
 
     cookies = _caminho_cookies()
@@ -206,9 +252,11 @@ def baixar_midia(
 
     Raises:
         ErroDownload: Se o yt-dlp não estiver instalado, a pasta de destino for
-            inacessível, a URL for inválida ou o download falhar (rede,
+            inacessível, a URL não for http(s) ou o download falhar (rede,
             restrição da plataforma, etc.).
     """
+    url = _validar_url(url)
+
     try:
         import yt_dlp
     except ImportError as exc:
@@ -315,8 +363,10 @@ def baixar_midia_apenas_audio(
 
     Raises:
         ErroDownload: Se o yt-dlp não estiver instalado, a pasta de destino
-            for inacessível, a URL for inválida ou o download falhar.
+            for inacessível, a URL não for http(s) ou o download falhar.
     """
+    url = _validar_url(url)
+
     try:
         import yt_dlp
     except ImportError as exc:
@@ -402,8 +452,11 @@ def extrair_caminhos_baixados(informacao: dict[str, Any], destino: Path) -> list
         list[Path]: Caminhos existentes dos arquivos baixados.
 
     Raises:
-        ErroDownload: Se nenhum arquivo tiver sido baixado.
+        ErroDownload: Se nenhum arquivo tiver sido baixado ou se o yt-dlp
+            declarar um caminho que escape da pasta de destino (metadados
+            maliciosos ou comportamento inesperado da biblioteca).
     """
+    destino_resolvido = destino.expanduser().resolve(strict=False)
     entradas = informacao.get("entries") or [informacao]
 
     caminhos: list[Path] = []
@@ -417,7 +470,16 @@ def extrair_caminhos_baixados(informacao: dict[str, Any], destino: Path) -> list
                 candidato = destino / caminho.name
                 if candidato.is_file():
                     caminho = candidato
-            if caminho.is_file() and caminho not in caminhos:
+            if not caminho.is_file():
+                continue
+            # Zero Trust: mesmo que o yt-dlp seja confiável, o caminho que ele
+            # declara vem de metadados remotos. Só aceita o que está contido.
+            if not caminho.resolve(strict=False).is_relative_to(destino_resolvido):
+                raise ErroDownload(
+                    "Download recusado: o yt-dlp declarou um arquivo fora da "
+                    f"pasta de destino ('{caminho}')."
+                )
+            if caminho not in caminhos:
                 caminhos.append(caminho)
 
     if not caminhos:

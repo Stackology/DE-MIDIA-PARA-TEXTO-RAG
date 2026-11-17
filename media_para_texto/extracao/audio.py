@@ -15,6 +15,11 @@ from media_para_texto.core import (
     ErroExecutavelNaoEncontrado,
     executar_ffmpeg,
 )
+from media_para_texto.core.ingestao import (
+    ErroIngestao,
+    limite_midia_bytes,
+    validar_arquivo,
+)
 from media_para_texto.utils import truncar_texto
 
 
@@ -45,14 +50,28 @@ def extrair_audio(
         verbose (bool): Se True, encaminha o stderr do FFmpeg ao terminal (depuração).
 
     Raises:
-        ErroExtracao: Se o executável FFmpeg não for encontrado ou a conversão falhar.
+        ErroExtracao: Se o arquivo não passar pela barreira de ingestão (vazio,
+            acima do teto, assinatura inválida ou link externo), se o
+            executável FFmpeg não for encontrado ou se a conversão falhar.
     """
+    # Barreira Zero Trust: chamadores diretos (CLI/GUI) também são protegidos,
+    # não apenas o pipeline. O caminho resolvido é o usado no comando.
+    try:
+        entrada = validar_arquivo(
+            caminho_entrada,
+            limite_bytes=limite_midia_bytes(),
+        )
+    except ErroIngestao as exc:
+        raise ErroExtracao(
+            f"Não foi possível processar '{caminho_entrada.name}': {exc}"
+        ) from exc
+
     comando = [
         "-nostdin",
         "-y",
         "-hide_banner",
         "-loglevel", "error",
-        "-i", str(caminho_entrada),
+        "-i", str(entrada),
         "-vn",
         "-map", "0:a:0",
         "-ar", "16000",

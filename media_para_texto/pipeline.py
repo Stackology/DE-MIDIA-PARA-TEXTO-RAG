@@ -8,14 +8,22 @@ diferentes frentes (CLI, GUI, automações), sem depender de apresentação.
 
 from __future__ import annotations
 
+import gc
 import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from media_para_texto.core.caminhos import nome_seguro
+from media_para_texto.core.ingestao import (
+    ErroIngestao,
+    limite_midia_bytes,
+    validar_arquivo,
+)
 from media_para_texto.core.memoria import medir_memoria
 from media_para_texto.extracao import (
+    EXTENSOES_SUPORTADAS,
     ErroExtracao,
     e_midia_suportada,
     extrair_audio,
@@ -109,7 +117,8 @@ def _caminho_saida_livre(
     """
     Calcula o caminho de saída .md de uma origem, evitando colisões.
 
-    Regras: nome base = nome do arquivo original sem extensão. Quando outro
+    Regras: nome base = nome do arquivo original sem extensão, higienizado
+    (fonte não confiável: pode conter caracteres de controle). Quando outro
     arquivo do mesmo lote já reservou esse nome (ex.: "video.mp4" e "video.mkv"
     na mesma pasta), anexa sufixos numéricos determinísticos (_2, _3, ...).
 
@@ -121,11 +130,12 @@ def _caminho_saida_livre(
     Returns:
         tuple[Path, bool]: Par (caminho .md, já_existe_no_disco).
     """
-    caminho = destino / f"{origem.stem}.md"
+    nome_base = nome_seguro(origem.stem)
+    caminho = destino / f"{nome_base}.md"
     sufixo = 1
     while caminho in caminhos_reservados:
         sufixo += 1
-        caminho = destino / f"{origem.stem}_{sufixo}.md"
+        caminho = destino / f"{nome_base}_{sufixo}.md"
     return caminho, caminho.exists()
 
 
@@ -140,9 +150,11 @@ def processar_arquivo(
     """
     Processa uma única mídia: extrai áudio, transcreve e grava .md (+ .srt).
 
-    Fluxo: FFmpeg normaliza o áudio em WAV mono 16 kHz em diretório temporário
+    Fluxo: a entrada passa pela barreira Zero Trust (``core.ingestao``);
+    FFmpeg normaliza o áudio em WAV mono 16 kHz em diretório temporário
     (removido ao final), o motor STT transcreve e os geradores de saída gravam
-    os arquivos definitivos na pasta de destino.
+    os arquivos definitivos na pasta de destino. Rejeições da barreira viram
+    relatório com status "erro" (nunca exceção para o chamador).
 
     A função é instrumentada com ``@medir_memoria``: durante uma auditoria
     (``--auditar-memoria``) o consumo de memória deste passo é medido e
@@ -172,7 +184,18 @@ def processar_arquivo(
             ),
         )
 
-    destino = opcoes.destino or origem.parent
+    # Barreira Zero Trust: só chega ao FFmpeg/motor o arquivo que passou por
+    # contenção de caminho, teto de tamanho e conferência de magic bytes.
+    try:
+        origem_validada = validar_arquivo(
+            origem,
+            extensoes=EXTENSOES_SUPORTADAS,
+            limite_bytes=limite_midia_bytes(),
+        )
+    except ErroIngestao as exc:
+        return RelatorioProcessamento(origem=origem, status="erro", erro=str(exc))
+
+    destino = opcoes.destino or origem_validada.parent
     try:
         destino.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -182,7 +205,7 @@ def processar_arquivo(
 
     # Reserva o nome ANTES de transcrever: evita que dois arquivos com o mesmo
     # nome base (ex.: aula.mp4 e aula.mkv) disputem o mesmo .md no lote.
-    caminho_md, ja_existe = _caminho_saida_livre(destino, origem, reservados)
+    caminho_md, ja_existe = _caminho_saida_livre(destino, origem_validada, reservados)
     reservados.add(caminho_md)
 
     if ja_existe and not opcoes.sobrescrever:
@@ -201,7 +224,7 @@ def processar_arquivo(
         caminho_wav = Path(pasta_temporaria) / "audio.wav"
 
         try:
-            extrair_audio(origem, caminho_wav, verbose=opcoes.verbose)
+            extrair_audio(origem_validada, caminho_wav, verbose=opcoes.verbose)
             if ao_progresso is not None:
                 ao_progresso(0.0)
                 resultado: ResultadoTranscricao = motor.transcrever(
@@ -217,7 +240,7 @@ def processar_arquivo(
                 segundos_gastos=time.perf_counter() - inicio_processamento,
             )
 
-    duracao_midia = obter_duracao(origem)
+    duracao_midia = obter_duracao(origem_validada)
     blocos = agrupar_segmentos(
         resultado.segmentos,
         segundos_bloco=opcoes.segundos_bloco,
@@ -265,14 +288,14 @@ def processar_arquivo(
     caminho_video_legendado: Path | None = None
     aviso: str | None = None
     if opcoes.legendar:
-        if tem_fluxo_video(origem):
+        if tem_fluxo_video(origem_validada):
             try:
                 # Usa o mesmo nome base do .md (já único no lote) para o vídeo.
                 caminho_video_legendado = caminho_md.with_name(
                     caminho_md.stem + SUFIXO_VIDEO_LEGENDADO + EXTENSAO_VIDEO_SAIDA
                 )
                 queimar_legendas(
-                    origem,
+                    origem_validada,
                     caminho_srt or caminho_md.with_suffix(".srt"),
                     caminho_video_legendado,
                     verbose=opcoes.verbose,
@@ -321,5 +344,9 @@ def processar_lote(
         relatorios.append(
             processar_arquivo(origem, motor, opcoes, caminhos_reservados=reservados)
         )
+        # Coleta imediata entre itens: libera buffers do FFmpeg, do WAV e do
+        # motor antes de iniciar a próxima mídia (importante em lotes longos
+        # rodando em notebook/iGPU, onde cada centena de MB conta).
+        gc.collect()
     motor.fechar()
     return relatorios

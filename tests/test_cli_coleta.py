@@ -6,13 +6,22 @@ exclusão mútua (--url/--arquivo/posicional), existência da origem e
 tipos suportados. O caminho de download é testado com yt-dlp simulado.
 """
 
+import contextlib
+import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from media_para_texto.cli.argumentos import montar_parser
-from media_para_texto.cli.coleta import PASTA_DOWNLOADS, coletar_midias, normalizar_idioma
+from media_para_texto.cli.coleta import (
+    PASTA_DOWNLOADS,
+    VARIAVEL_PASTA_DOWNLOADS,
+    coletar_midias,
+    normalizar_idioma,
+    resolver_pasta_downloads,
+)
 
 
 class TestNormalizarIdioma(unittest.TestCase):
@@ -108,6 +117,25 @@ class TestColetarMidias(unittest.TestCase):
         simulado.assert_called_once_with("https://exemplo.com/v", PASTA_DOWNLOADS)
         self.assertEqual(midias, [baixado])
         self.assertTrue(vieram_de_download)
+
+    def test_pasta_de_downloads_configuravel_por_ambiente(self):
+        destino = self.raiz / "downloads"
+        with patch.dict(
+            os.environ, {VARIAVEL_PASTA_DOWNLOADS: str(destino)}
+        ):
+            self.assertEqual(resolver_pasta_downloads(), destino)
+
+    def test_url_usa_pasta_de_downloads_configurada(self):
+        destino = self.raiz / "downloads"
+        with patch.dict(
+            os.environ, {VARIAVEL_PASTA_DOWNLOADS: str(destino)}
+        ), patch(
+            "media_para_texto.cli.coleta.baixar_midia", return_value=[]
+        ) as simulado, contextlib.redirect_stdout(io.StringIO()):
+            coletar_midias(
+                self._argumentos("--url", "https://exemplo.com/v"), self.parser
+            )
+        simulado.assert_called_once_with("https://exemplo.com/v", destino)
 
 
 if __name__ == "__main__":

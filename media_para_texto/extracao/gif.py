@@ -18,6 +18,11 @@ from media_para_texto.core import (
     ErroExecutavelNaoEncontrado,
     executar_ffmpeg,
 )
+from media_para_texto.core.ingestao import (
+    ErroIngestao,
+    limite_midia_bytes,
+    validar_arquivo,
+)
 from media_para_texto.utils import truncar_texto
 
 #: Largura padrão do GIF (altura calculada proporcionalmente pelo FFmpeg).
@@ -87,13 +92,21 @@ def converter_para_gif(
         Path: Caminho do GIF gerado.
 
     Raises:
-        ErroConversaoGif: Se a largura for inválida, o FFmpeg não existir ou a
-            conversão falhar.
+        ErroConversaoGif: Se a largura for inválida, a entrada não passar pela
+            barreira de ingestão, o FFmpeg não existir ou a conversão falhar.
     """
     if largura <= 0:
         raise ErroConversaoGif(
             f"Largura inválida para o GIF: {largura} (deve ser maior que zero)."
         )
+
+    try:
+        entrada = validar_arquivo(
+            caminho_entrada,
+            limite_bytes=limite_midia_bytes(),
+        )
+    except ErroIngestao as exc:
+        raise ErroConversaoGif(str(exc)) from exc
 
     caminho_saida = caminho_saida.expanduser()
     try:
@@ -112,7 +125,7 @@ def converter_para_gif(
                 "-y",
                 "-hide_banner",
                 "-loglevel", "error",
-                "-i", str(caminho_entrada),
+                "-i", str(entrada),
                 "-an",
                 "-vf", f"{escala},palettegen=stats_mode=diff",
                 "-frames:v", "1",
@@ -126,7 +139,7 @@ def converter_para_gif(
                 "-y",
                 "-hide_banner",
                 "-loglevel", "error",
-                "-i", str(caminho_entrada),
+                "-i", str(entrada),
                 "-i", str(paleta),
                 "-an",
                 "-filter_complex",
