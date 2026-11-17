@@ -9,6 +9,7 @@ caminhos e opções já validadas.
 
 from __future__ import annotations
 
+import gc
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -112,18 +113,21 @@ def processar_pdf_em_lote(
                     erro=str(exc),
                 )
             )
-            continue
-
-        relatorios.append(
-            RelatorioPdf(
-                origem=origem,
-                destino=resultado.destino,
-                status=resultado.status,
-                paginas=resultado.paginas,
-                caracteres=resultado.caracteres,
-                aviso=resultado.mensagem,
+        else:
+            relatorios.append(
+                RelatorioPdf(
+                    origem=origem,
+                    destino=resultado.destino,
+                    status=resultado.status,
+                    paginas=resultado.paginas,
+                    caracteres=resultado.caracteres,
+                    aviso=resultado.mensagem,
+                )
             )
-        )
+        finally:
+            # O leitor de PDF e o texto da página anterior podem reter buffers
+            # grandes: coleta antes de abrir o próximo arquivo do lote.
+            gc.collect()
     return relatorios
 
 

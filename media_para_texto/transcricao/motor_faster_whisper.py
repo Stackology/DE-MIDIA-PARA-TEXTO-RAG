@@ -30,6 +30,12 @@ if TYPE_CHECKING:
 # Tarefas aceitas pelo faster-whisper (API em inglês).
 _TAREFAS = {"transcrever": "transcribe", "traduzir": "translate"}
 
+#: Amostras lidas por bloco no WAV (262.144 = ~16 s a 16 kHz, ~1 MB float32).
+_TAMANHO_BLOCO_AMOSTRAS = 1 << 18
+#: Teto de amostras do array float32 (~2 GiB, ou ~9,3 h a 16 kHz). Acima disso
+#: o processo arrisca estourar a RAM de notebooks; o usuário deve dividir o áudio.
+_LIMITE_AMOSTRAS_WAV = (2 * 1024**3) // 4
+
 # Caminhos padrão de instalação do CUDA no Linux, procurados quando a biblioteca
 # de execução não está visível ao carregador dinâmico do sistema.
 _CAMINHOS_PADRAO_CUDA = (
@@ -133,7 +139,9 @@ def ler_wav_mono_16k(caminho_wav: Path) -> np.ndarray:
         np.ndarray: Amostras float32 no intervalo [-1, 1].
 
     Raises:
-        ErroMotor: Se o arquivo não estiver no padrão exigido ou for ilegível.
+        ErroMotor: Se o arquivo não estiver no padrão exigido, for ilegível,
+            estiver truncado ou exceder o teto de ~9,3 h de áudio (array
+            float32 de ~2 GiB).
     """
     import wave
 
@@ -144,18 +152,50 @@ def ler_wav_mono_16k(caminho_wav: Path) -> np.ndarray:
             canais = arquivo_wav.getnchannels()
             largura_amostra = arquivo_wav.getsampwidth()
             taxa = arquivo_wav.getframerate()
-            bytes_brutos = arquivo_wav.readframes(arquivo_wav.getnframes())
+            total_amostras = arquivo_wav.getnframes()
+
+            if canais != 1 or largura_amostra != 2 or taxa != 16000:
+                raise ErroMotor(
+                    f"WAV fora do padrão exigido (esperado mono/16 kHz/16 bits; "
+                    f"encontrado {canais} canal(is), {largura_amostra * 8} bits, "
+                    f"{taxa} Hz): '{caminho_wav.name}'."
+                )
+            if total_amostras > _LIMITE_AMOSTRAS_WAV:
+                raise ErroMotor(
+                    f"WAV longo demais para transcrição em memória: "
+                    f"'{caminho_wav.name}' tem {total_amostras / taxa / 3600:.1f} h "
+                    f"(limite ~{_LIMITE_AMOSTRAS_WAV / taxa / 3600:.1f} h a 16 kHz). "
+                    "Divida o áudio em partes menores."
+                )
+
+            # Array final pré-alocado: o arquivo inteiro NUNCA vira uma cópia
+            # intermediária de bytes/int16. Cada bloco é convertido no lugar.
+            amostras = np.empty(total_amostras, dtype=np.float32)
+            lidas = 0
+            while lidas < total_amostras:
+                restantes = total_amostras - lidas
+                bloco = arquivo_wav.readframes(
+                    min(_TAMANHO_BLOCO_AMOSTRAS, restantes)
+                )
+                if not bloco:
+                    break
+                quantidade = len(bloco) // 2
+                destino = amostras[lidas : lidas + quantidade]
+                destino[:] = np.frombuffer(bloco, dtype="<i2")
+                destino /= 32768.0
+                lidas += quantidade
+    except ErroMotor:
+        raise
     except (wave.Error, EOFError, OSError) as exc:
         raise ErroMotor(f"WAV ilegível: '{caminho_wav.name}' ({exc})") from exc
 
-    if canais != 1 or largura_amostra != 2 or taxa != 16000:
+    if lidas != total_amostras:
         raise ErroMotor(
-            f"WAV fora do padrão exigido (esperado mono/16 kHz/16 bits; encontrado "
-            f"{canais} canal(is), {largura_amostra * 8} bits, {taxa} Hz): "
-            f"'{caminho_wav.name}'."
+            f"WAV truncado: '{caminho_wav.name}' declara {total_amostras} "
+            f"amostras, mas apenas {lidas} puderam ser lidas."
         )
 
-    return np.frombuffer(bytes_brutos, dtype="<i2").astype(np.float32) / 32768.0
+    return amostras
 
 
 class MotorFasterWhisper(MotorTranscricao):

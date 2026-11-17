@@ -22,14 +22,17 @@ Saídas configuráveis por parâmetro:
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 from media_para_texto.core.caminhos import (
     ErroCaminho,
     nome_seguro,
     preparar_diretorio,
 )
+from media_para_texto.core.escrita import abrir_texto_atomico
 from media_para_texto.core.ingestao import (
     ErroIngestao,
     limite_pdf_bytes,
@@ -188,9 +191,54 @@ def _validar_entrada(caminho: Path) -> Path:
         raise ErroProcessamentoPdf(str(exc)) from exc
 
 
+def _motor_ou_erro() -> str:
+    """
+    Resolve o leitor de PDF disponível ou falha com instrução de instalação.
+
+    Returns:
+        str: "pymupdf" ou "pdfplumber".
+
+    Raises:
+        ErroProcessamentoPdf: Se nenhum leitor estiver instalado.
+    """
+    motor = motor_pdf_disponivel()
+    if motor is None:
+        raise ErroProcessamentoPdf(
+            "Nenhum leitor de PDF instalado no ambiente. Instale um deles: "
+            "pip install pymupdf  (ou: pip install pdfplumber)."
+        )
+    return motor
+
+
+def iterar_paginas(caminho: Path) -> Iterator[PaginaPdf]:
+    """
+    Itera as páginas de um PDF sob demanda, sem carregar o documento inteiro.
+
+    A validação de entrada e a escolha do leitor acontecem imediatamente (não
+    no primeiro ``next``), para que erros de uso apareçam no ponto da chamada.
+    Cada página é extraída, normalizada e devolvida antes da seguinte; o
+    documento permanece aberto apenas enquanto o iterador estiver ativo.
+
+    Args:
+        caminho (Path): Caminho do PDF (relativo ou absoluto).
+
+    Returns:
+        Iterator[PaginaPdf]: Páginas na ordem do documento.
+
+    Raises:
+        ErroProcessamentoPdf: Nas mesmas condições de ``extrair_paginas``.
+    """
+    origem = _validar_entrada(caminho)
+    return _iterar_paginas(origem, _motor_ou_erro())
+
+
 def extrair_paginas(caminho: Path) -> ExtracaoPdf:
     """
     Extrai o texto de cada página de um PDF.
+
+    Mantida como API de conveniência (devolve todas as páginas de uma vez);
+    fluxos que só precisam gravar a saída devem usar ``iterar_paginas`` para
+    manter a memória proporcional a uma página, não ao documento inteiro.
 
     Args:
         caminho (Path): Caminho do PDF (relativo ou absoluto).
@@ -205,19 +253,12 @@ def extrair_paginas(caminho: Path) -> ExtracaoPdf:
             nenhum leitor de PDF estiver instalado.
     """
     origem = _validar_entrada(caminho)
-    motor = motor_pdf_disponivel()
-    if motor is None:
-        raise ErroProcessamentoPdf(
-            "Nenhum leitor de PDF instalado no ambiente. Instale um deles: "
-            "pip install pymupdf  (ou: pip install pdfplumber)."
-        )
-
-    if motor == "pymupdf":
-        paginas = _extrair_com_pymupdf(origem)
-    else:
-        paginas = _extrair_com_pdfplumber(origem)
-
-    return ExtracaoPdf(caminho=origem, paginas=tuple(paginas), motor=motor)
+    motor = _motor_ou_erro()
+    return ExtracaoPdf(
+        caminho=origem,
+        paginas=tuple(_iterar_paginas(origem, motor)),
+        motor=motor,
+    )
 
 
 def texto_para_txt(extracao: ExtracaoPdf) -> str:
@@ -334,15 +375,22 @@ def processar_pdf(
             status=STATUS_PULADO,
         )
 
-    extracao = extrair_paginas(arquivo)
-    conteudo = (
-        texto_para_markdown(extracao)
-        if formato_normalizado == FORMATO_MD
-        else texto_para_txt(extracao)
-    )
+    # O cabeçalho do Markdown precisa do total de páginas: contar antes de
+    # escrever é barato (o leitor não extrai texto nessa passagem). O texto em
+    # si é escrito página a página, direto no temporário, sem montar a string
+    # inteira em memória.
+    motor = _motor_ou_erro()
+    total_estimado = _contar_paginas(arquivo, motor)
+    paginas = _iterar_paginas(arquivo, motor)
 
     try:
-        destino.write_text(conteudo, encoding="utf-8")
+        with abrir_texto_atomico(destino) as saida:
+            if formato_normalizado == FORMATO_MD:
+                total_paginas, total_caracteres = _escrever_markdown(
+                    saida, arquivo, motor, total_estimado, paginas
+                )
+            else:
+                total_paginas, total_caracteres = _escrever_txt(saida, paginas)
     except OSError as exc:
         raise ErroProcessamentoPdf(
             f"Não foi possível gravar '{destino}': {exc}"
@@ -350,7 +398,9 @@ def processar_pdf(
 
     mensagem: str | None = None
     status = STATUS_OK
-    if extracao.parece_escaneado:
+    if total_paginas and (
+        total_caracteres / total_paginas < LIMIAR_CARACTERES_POR_PAGINA
+    ):
         status = STATUS_SEM_TEXTO
         mensagem = (
             "O PDF não tem camada de texto (provavelmente é um documento "
@@ -362,21 +412,86 @@ def processar_pdf(
         destino=destino,
         formato=formato_normalizado,
         status=status,
-        paginas=extracao.total_paginas,
-        caracteres=extracao.total_caracteres,
+        paginas=total_paginas,
+        caracteres=total_caracteres,
         mensagem=mensagem,
     )
 
 
-def _extrair_com_pymupdf(caminho: Path) -> list[PaginaPdf]:
+def _iterar_paginas(caminho: Path, motor: str) -> Iterator[PaginaPdf]:
     """
-    Extrai as páginas com PyMuPDF (pymupdf/fitz).
+    Escolhe o leitor e delega a iteração das páginas.
+
+    Args:
+        caminho (Path): PDF já validado.
+        motor (str): "pymupdf" ou "pdfplumber".
+
+    Yields:
+        PaginaPdf: Páginas na ordem do documento.
+    """
+    if motor == "pymupdf":
+        yield from _iterar_com_pymupdf(caminho)
+    else:
+        yield from _iterar_com_pdfplumber(caminho)
+
+
+def _contar_paginas(caminho: Path, motor: str) -> int:
+    """
+    Conta as páginas de um PDF sem extrair o texto.
+
+    O Markdown gerado declara o total no front matter; obter esse número
+    exige abrir o documento, mas não carregar o conteúdo das páginas.
+
+    Args:
+        caminho (Path): PDF já validado.
+        motor (str): "pymupdf" ou "pdfplumber".
+
+    Returns:
+        int: Quantidade de páginas.
+
+    Raises:
+        ErroProcessamentoPdf: Se o PDF estiver corrompido ou protegido.
+    """
+    if motor == "pymupdf":
+        modulo = _importar_pymupdf()
+        try:
+            with modulo.open(caminho) as documento:
+                if documento.needs_pass:
+                    raise ErroProcessamentoPdf(
+                        f"PDF protegido por senha: '{caminho.name}'. Desproteja o "
+                        "arquivo antes de processá-lo."
+                    )
+                return int(documento.page_count)
+        except ErroProcessamentoPdf:
+            raise
+        except Exception as exc:  # PyMuPDF: arquivo corrompido ou inválido.
+            raise _erro_de_leitura(exc, caminho) from exc
+
+    try:
+        import pdfplumber
+    except ImportError as exc:  # pragma: no cover - motor verificado antes.
+        raise ErroProcessamentoPdf(
+            "pdfplumber não está instalado: pip install pdfplumber"
+        ) from exc
+
+    try:
+        with pdfplumber.open(caminho) as documento:
+            return len(documento.pages)
+    except ErroProcessamentoPdf:
+        raise
+    except Exception as exc:  # pdfminer: arquivo corrompido ou protegido.
+        raise _erro_de_leitura(exc, caminho) from exc
+
+
+def _iterar_com_pymupdf(caminho: Path) -> Iterator[PaginaPdf]:
+    """
+    Itera as páginas com PyMuPDF (pymupdf/fitz), uma por vez.
 
     Args:
         caminho (Path): PDF de entrada.
 
-    Returns:
-        list[PaginaPdf]: Páginas com o texto extraído.
+    Yields:
+        PaginaPdf: Página com o texto extraído e normalizado.
 
     Raises:
         ErroProcessamentoPdf: Se o PDF estiver corrompido ou protegido.
@@ -389,54 +504,125 @@ def _extrair_com_pymupdf(caminho: Path) -> list[PaginaPdf]:
                     f"PDF protegido por senha: '{caminho.name}'. Desproteja o "
                     "arquivo antes de processá-lo."
                 )
-            paginas = [
-                PaginaPdf(
+            for numero, pagina in enumerate(documento, start=1):
+                yield PaginaPdf(
                     numero=numero,
                     texto=_normalizar(pagina.get_text("text") or ""),
                 )
-                for numero, pagina in enumerate(documento, start=1)
-            ]
     except ErroProcessamentoPdf:
         raise
     except Exception as exc:  # PyMuPDF: arquivo corrompido ou formato inválido.
         raise _erro_de_leitura(exc, caminho) from exc
-    return paginas
 
 
-def _extrair_com_pdfplumber(caminho: Path) -> list[PaginaPdf]:
+def _iterar_com_pdfplumber(caminho: Path) -> Iterator[PaginaPdf]:
     """
-    Extrai as páginas com pdfplumber.
+    Itera as páginas com pdfplumber, uma por vez.
 
     Args:
         caminho (Path): PDF de entrada.
 
-    Returns:
-        list[PaginaPdf]: Páginas com o texto extraído.
+    Yields:
+        PaginaPdf: Página com o texto extraído e normalizado.
 
     Raises:
         ErroProcessamentoPdf: Se o PDF estiver corrompido ou protegido.
     """
     try:
         import pdfplumber
-    except ImportError as exc:  # pragma: no cover - motor verificação antes.
+    except ImportError as exc:  # pragma: no cover - motor verificado antes.
         raise ErroProcessamentoPdf(
             "pdfplumber não está instalado: pip install pdfplumber"
         ) from exc
 
     try:
         with pdfplumber.open(caminho) as documento:
-            paginas = [
-                PaginaPdf(
+            for numero, pagina in enumerate(documento.pages, start=1):
+                yield PaginaPdf(
                     numero=numero,
                     texto=_normalizar(pagina.extract_text() or ""),
                 )
-                for numero, pagina in enumerate(documento.pages, start=1)
-            ]
     except ErroProcessamentoPdf:
         raise
     except Exception as exc:  # pdfminer: arquivo corrompido ou protegido.
         raise _erro_de_leitura(exc, caminho) from exc
-    return paginas
+
+
+def _escrever_markdown(
+    saida: TextIO,
+    origem: Path,
+    motor: str,
+    total_paginas: int,
+    paginas: Iterator[PaginaPdf],
+) -> tuple[int, int]:
+    """
+    Escreve o Markdown em streaming, sem montar o documento em memória.
+
+    A saída é byte a byte idêntica à de ``texto_para_markdown`` (mesmo front
+    matter, mesmos marcadores de página e mesmo rodapé).
+
+    Args:
+        saida (TextIO): Arquivo temporário aberto para escrita.
+        origem (Path): PDF de origem (nome usado no front matter e no título).
+        motor (str): Leitor utilizado ("pymupdf" ou "pdfplumber").
+        total_paginas (int): Total declarado no front matter.
+        paginas (Iterator[PaginaPdf]): Páginas extraídas sob demanda.
+
+    Returns:
+        tuple[int, int]: Páginas efetivamente escritas e total de caracteres.
+    """
+    nome = origem.name
+    saida.write("---\n")
+    saida.write(f'origem: "{nome}"\n')
+    saida.write(f"paginas: {total_paginas}\n")
+    saida.write(f'motor: "{motor}"\n')
+    saida.write("---\n\n")
+    saida.write(f"# {nome}\n\n")
+
+    escritas = 0
+    caracteres = 0
+    for pagina in paginas:
+        escritas += 1
+        caracteres += len(pagina.texto)
+        saida.write(f"## Página {pagina.numero}\n\n")
+        saida.write(pagina.texto or "_(Sem texto extraível nesta página.)_")
+        saida.write("\n\n")
+
+    saida.write(
+        f"<!-- Gerado localmente por media-para-texto v{__versao__} "
+        "(execução determinística, sem nuvem e sem APIs externas). -->\n"
+    )
+    return escritas, caracteres
+
+
+def _escrever_txt(saida: TextIO, paginas: Iterator[PaginaPdf]) -> tuple[int, int]:
+    """
+    Escreve o texto puro em streaming, sem montar o documento em memória.
+
+    A saída é byte a byte idêntica à de ``texto_para_txt``: marcador por
+    página, uma linha em branco entre páginas e uma única quebra final.
+
+    Args:
+        saida (TextIO): Arquivo temporário aberto para escrita.
+        paginas (Iterator[PaginaPdf]): Páginas extraídas sob demanda.
+
+    Returns:
+        tuple[int, int]: Páginas efetivamente escritas e total de caracteres.
+    """
+    escritas = 0
+    caracteres = 0
+    ultimo_texto = ""
+    for pagina in paginas:
+        if escritas:
+            saida.write("\n\n")
+        escritas += 1
+        caracteres += len(pagina.texto)
+        saida.write(f"[Página {pagina.numero}]\n")
+        saida.write(pagina.texto)
+        ultimo_texto = pagina.texto
+    if escritas and ultimo_texto:
+        saida.write("\n")
+    return escritas, caracteres
 
 
 def _importar_pymupdf() -> object:

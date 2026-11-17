@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from media_para_texto.core import ErroComando, executar_comando
@@ -82,15 +82,12 @@ def _converter_tempo_srt_segundos(h: str, m: str, s: str, ms: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000.0
 
 
-def analisar_srt(conteudo_srt: str) -> list[Segmento]:
+def _analisar_linhas(linhas: Iterable[str]) -> list[Segmento]:
     """
-    Interpreta o conteúdo de um arquivo SRT em segmentos com timestamps.
-
-    Tolerante a variações comuns: BOM, quebras CRLF, blocos sem numeração e
-    textos em múltiplas linhas (juntadas em uma única linha por segmento).
+    Interpreta linhas SRT em segmentos, sem exigir o conteúdo inteiro em memória.
 
     Args:
-        conteudo_srt (str): Conteúdo integral do arquivo .srt gerado pelo whisper.cpp.
+        linhas (Iterable[str]): Linhas do SRT (com ou sem quebra de linha).
 
     Returns:
         list[Segmento]: Segmentos cronológicos com início/fim em segundos.
@@ -100,7 +97,8 @@ def analisar_srt(conteudo_srt: str) -> list[Segmento]:
 
     # Estratégia: acumular linhas até uma linha em branco (fim do bloco SRT)
     # e então interpretar o bloco acumulado.
-    for linha in conteudo_srt.splitlines():
+    for linha in linhas:
+        linha = linha.rstrip("\r\n")
         if linha.strip():
             bloco_atual.append(linha)
         elif bloco_atual:
@@ -116,6 +114,46 @@ def analisar_srt(conteudo_srt: str) -> list[Segmento]:
 
     segmentos.sort(key=lambda seg: seg.inicio)
     return segmentos
+
+
+def analisar_srt(conteudo_srt: str) -> list[Segmento]:
+    """
+    Interpreta o conteúdo de um arquivo SRT em segmentos com timestamps.
+
+    Tolerante a variações comuns: BOM, quebras CRLF, blocos sem numeração e
+    textos em múltiplas linhas (juntadas em uma única linha por segmento).
+
+    Args:
+        conteudo_srt (str): Conteúdo integral do arquivo .srt gerado pelo whisper.cpp.
+
+    Returns:
+        list[Segmento]: Segmentos cronológicos com início/fim em segundos.
+    """
+    return _analisar_linhas(conteudo_srt.splitlines())
+
+
+def analisar_arquivo_srt(caminho: Path) -> list[Segmento]:
+    """
+    Lê um arquivo SRT linha a linha e devolve os segmentos.
+
+    Diferente de ``analisar_srt``, não carrega o arquivo inteiro: o SRT é
+    consumido em streaming, o que mantém a memória baixa mesmo em transcrições
+    de várias horas. Erros de leitura viram ``ErroMotor`` com o nome do arquivo.
+
+    Args:
+        caminho (Path): Arquivo .srt gerado pelo whisper.cpp.
+
+    Returns:
+        list[Segmento]: Segmentos cronológicos com início/fim em segundos.
+
+    Raises:
+        ErroMotor: Se o arquivo não puder ser aberto ou lido.
+    """
+    try:
+        with open(caminho, "r", encoding="utf-8", errors="replace") as arquivo:
+            return _analisar_linhas(arquivo)
+    except OSError as exc:
+        raise ErroMotor(f"SRT ilegível: '{caminho.name}' ({exc})") from exc
 
 
 def _interpretar_bloco_srt(linhas: list[str]) -> Segmento | None:
@@ -289,9 +327,9 @@ class MotorWhisperCpp(MotorTranscricao):
             # Idioma forçado pelo usuário: tem precedência sobre a detecção automática.
             idioma = self._idioma
 
-        conteudo_srt = arquivo_srt.read_text(encoding="utf-8", errors="replace")
+        segmentos = analisar_arquivo_srt(arquivo_srt)
         return ResultadoTranscricao(
-            segmentos=analisar_srt(conteudo_srt),
+            segmentos=segmentos,
             idioma=idioma,
             confianca_idioma=confianca,
             duracao_audio=None,

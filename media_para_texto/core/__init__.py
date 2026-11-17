@@ -24,6 +24,7 @@ from media_para_texto.core.caminhos import (
     resolver_caminho,
     sanitizar_nome_arquivo,
 )
+from media_para_texto.core.escrita import abrir_texto_atomico, gravar_texto_atomico
 from media_para_texto.core.excecoes import (
     ErroComando,
     ErroComandoFalhou,
@@ -75,6 +76,7 @@ from media_para_texto.core.pdf_processor import (
     PaginaPdf,
     ResultadoPdf,
     extrair_paginas,
+    iterar_paginas,
     motor_pdf_disponivel,
     processar_pdf,
     texto_para_markdown,
@@ -117,6 +119,7 @@ __all__ = [
     "RelatorioMemoria",
     "ResultadoComando",
     "ResultadoPdf",
+    "abrir_texto_atomico",
     "auditoria_ativa",
     "auditoria_memoria",
     "caminho_para_argumento",
@@ -128,6 +131,8 @@ __all__ = [
     "executar_ytdlp",
     "extrair_paginas",
     "formatar_bytes",
+    "gravar_texto_atomico",
+    "iterar_paginas",
     "limite_midia_bytes",
     "limite_pdf_bytes",
     "localizar_executavel",

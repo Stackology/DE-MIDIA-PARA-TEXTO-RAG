@@ -6,15 +6,19 @@ idioma na saída do console e regras da fábrica de motores.
 import os
 import stat
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import media_para_texto.transcricao.motor_faster_whisper as motor_faster_whisper
 from media_para_texto.hardware import detectar_ambiente
 from media_para_texto.transcricao import ErroMotor, OpcoesMotor, criar_motor
 from media_para_texto.transcricao.motor_faster_whisper import ler_wav_mono_16k
 from media_para_texto.transcricao.motor_whisper_cpp import (
     _converter_tempo_srt_segundos,
     _extrair_idioma,
+    analisar_arquivo_srt,
     analisar_srt,
     localizar_binario_whisper_cpp,
 )
@@ -68,6 +72,20 @@ class TestParserSrt(unittest.TestCase):
         conteudo = "00:00:01,000 --> 00:00:02,000\nfala sem índice\n"
         segmentos = analisar_srt(conteudo)
         self.assertEqual(len(segmentos), 1)
+
+    def test_analisar_arquivo_srt_equivale_ao_conteudo(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            caminho = Path(pasta_str) / "legenda.srt"
+            caminho.write_text(SRT_EXEMPLO, encoding="utf-8")
+            self.assertEqual(
+                analisar_arquivo_srt(caminho), analisar_srt(SRT_EXEMPLO)
+            )
+
+    def test_analisar_arquivo_srt_inexistente_gera_erro(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            with self.assertRaises(ErroMotor) as contexto:
+                analisar_arquivo_srt(Path(pasta_str) / "ausente.srt")
+        self.assertIn("SRT ilegível", str(contexto.exception))
 
     def test_conversao_tempo(self):
         self.assertEqual(_converter_tempo_srt_segundos("01", "02", "03", "250"), 3723.25)
@@ -174,6 +192,61 @@ class TestLerWavMono16k(unittest.TestCase):
             with self.assertRaises(ErroMotor) as contexto:
                 ler_wav_mono_16k(wav_44k)
             self.assertIn("fora do padrão", str(contexto.exception))
+
+    @unittest.skipUnless(FFMPEG_DISPONIVEL, "FFmpeg não instalado no ambiente")
+    def test_leitura_em_blocos_preserva_as_amostras(self):
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as pasta_str:
+            wav = Path(pasta_str) / "teste.wav"
+            gerar_wav_teste(wav)
+            esperado = ler_wav_mono_16k(wav)
+            with mock.patch.object(
+                motor_faster_whisper, "_TAMANHO_BLOCO_AMOSTRAS", 1024
+            ):
+                obtido = ler_wav_mono_16k(wav)
+
+        self.assertEqual(len(obtido), len(esperado))
+        self.assertTrue(np.array_equal(obtido, esperado))
+
+    @unittest.skipUnless(FFMPEG_DISPONIVEL, "FFmpeg não instalado no ambiente")
+    def test_limite_de_amostras_orienta_dividir_o_audio(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            wav = Path(pasta_str) / "teste.wav"
+            gerar_wav_teste(wav)
+            with mock.patch.object(
+                motor_faster_whisper, "_LIMITE_AMOSTRAS_WAV", 100
+            ):
+                with self.assertRaises(ErroMotor) as contexto:
+                    ler_wav_mono_16k(wav)
+        self.assertIn("Divida o áudio", str(contexto.exception))
+
+    @unittest.skipUnless(FFMPEG_DISPONIVEL, "FFmpeg não instalado no ambiente")
+    def test_leitura_em_blocos_mantem_pico_de_memoria_baixo(self):
+        with tempfile.TemporaryDirectory() as pasta_str:
+            wav = Path(pasta_str) / "teste.wav"
+            gerar_wav_teste(wav, duracao_segundos=2.0)
+            ler_wav_mono_16k(wav)  # aquece imports e caches antes de medir
+
+            ja_rastreando = tracemalloc.is_tracing()
+            if not ja_rastreando:
+                tracemalloc.start()
+            tracemalloc.reset_peak()
+            antes = tracemalloc.get_traced_memory()[0]
+            try:
+                with mock.patch.object(
+                    motor_faster_whisper, "_TAMANHO_BLOCO_AMOSTRAS", 4096
+                ):
+                    amostras = ler_wav_mono_16k(wav)
+                _, pico = tracemalloc.get_traced_memory()
+            finally:
+                if not ja_rastreando:
+                    tracemalloc.stop()
+
+        # 2 s a 16 kHz = 32.000 amostras (128 KiB de float32); o pico extra
+        # precisa ficar bem abaixo de 2 MiB mesmo com blocos pequenos.
+        self.assertEqual(len(amostras), 32000)
+        self.assertLess(pico - antes, 2 * 1024 * 1024)
 
 
 class TestCriarMotor(unittest.TestCase):

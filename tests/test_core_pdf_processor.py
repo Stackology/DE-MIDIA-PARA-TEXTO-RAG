@@ -22,6 +22,7 @@ from media_para_texto.core.pdf_processor import (
     ExtracaoPdf,
     PaginaPdf,
     extrair_paginas,
+    iterar_paginas,
     motor_pdf_disponivel,
     processar_pdf,
     texto_para_markdown,
@@ -191,6 +192,75 @@ class TestProcessamentoReal(unittest.TestCase):
         with self.assertRaises(ErroProcessamentoPdf) as contexto:
             processar_pdf(pdf, formato=FORMATO_MD, pasta_saida=self.raiz)
         self.assertIn("senha", str(contexto.exception).lower())
+
+    def test_saida_streaming_e_identica_aos_renderizadores(self):
+        pdf = self.raiz / "documento.pdf"
+        gerar_pdf_teste(pdf, paginas=3, texto="Acentuação: ção, ã, é.")
+        extracao = extrair_paginas(pdf)
+        esperado_md = texto_para_markdown(extracao)
+        esperado_txt = texto_para_txt(extracao)
+
+        resultado_md = processar_pdf(
+            pdf, formato=FORMATO_MD, pasta_saida=self.raiz
+        )
+        self.assertEqual(
+            resultado_md.destino.read_text(encoding="utf-8"), esperado_md
+        )
+
+        resultado_txt = processar_pdf(
+            pdf, formato=FORMATO_TXT, pasta_saida=self.raiz
+        )
+        self.assertEqual(
+            resultado_txt.destino.read_text(encoding="utf-8"), esperado_txt
+        )
+
+    def test_processar_pdf_nao_materializa_todas_as_paginas(self):
+        pdf = self.raiz / "documento.pdf"
+        gerar_pdf_teste(pdf, paginas=2)
+        with mock.patch.object(
+            pdf_processor,
+            "extrair_paginas",
+            side_effect=AssertionError("não deve materializar todas as páginas"),
+        ):
+            resultado = processar_pdf(
+                pdf, formato=FORMATO_MD, pasta_saida=self.raiz
+            )
+        self.assertEqual(resultado.status, STATUS_OK)
+
+    def test_falha_durante_o_streaming_preserva_saida_anterior(self):
+        pdf = self.raiz / "documento.pdf"
+        gerar_pdf_teste(pdf, paginas=2)
+        destino = self.raiz / "documento.md"
+        destino.write_text("antigo\n", encoding="utf-8")
+
+        def paginas_com_falha():
+            """Simula um leitor que entrega a primeira página e então falha."""
+            yield PaginaPdf(numero=1, texto="primeira")
+            raise ErroProcessamentoPdf("falha simulada no meio do documento")
+
+        with mock.patch.object(
+            pdf_processor, "_contar_paginas", return_value=2
+        ), mock.patch.object(
+            pdf_processor, "_iterar_paginas", return_value=paginas_com_falha()
+        ):
+            with self.assertRaises(ErroProcessamentoPdf):
+                processar_pdf(
+                    pdf,
+                    formato=FORMATO_MD,
+                    pasta_saida=self.raiz,
+                    sobrescrever=True,
+                )
+
+        # A escrita atômica descarta o temporário e mantém o arquivo anterior.
+        self.assertEqual(destino.read_text(encoding="utf-8"), "antigo\n")
+        temporarios = [c.name for c in self.raiz.iterdir() if c.suffix == ".tmp"]
+        self.assertEqual(temporarios, [])
+
+    def test_iterar_paginas_devolve_uma_por_vez(self):
+        pdf = self.raiz / "documento.pdf"
+        gerar_pdf_teste(pdf, paginas=3)
+        paginas = list(iterar_paginas(pdf))
+        self.assertEqual([pagina.numero for pagina in paginas], [1, 2, 3])
 
     def test_pdf_corrompido_falha_com_mensagem_clara(self):
         pdf = self.raiz / "corrompido.pdf"
