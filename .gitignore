@@ -110,3 +110,11 @@ coverage.xml
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---------------------------------------------------------------------------
+# Configuração do OpenCode: agentes, skills e instruções do projeto
+# (a regra geral *.md acima nao pode eliminar estes arquivos)
+# ---------------------------------------------------------------------------
+!AGENTS.md
+!.opencode/
+!.opencode/**
