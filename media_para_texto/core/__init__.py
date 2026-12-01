@@ -89,6 +89,7 @@ from media_para_texto.core.processos import (
     executar_comando,
     executar_comando_async,
 )
+from media_para_texto.core.recursos import caminho_recurso, diretorio_recurso
 
 __all__ = [
     "ASSINATURAS_POR_EXTENSAO",
@@ -125,7 +126,9 @@ __all__ = [
     "auditoria_ativa",
     "auditoria_memoria",
     "caminho_para_argumento",
+    "caminho_recurso",
     "deve_auditar_memoria",
+    "diretorio_recurso",
     "executar_comando",
     "executar_comando_async",
     "executar_ffmpeg",

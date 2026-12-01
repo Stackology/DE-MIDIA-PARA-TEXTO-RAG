@@ -22,7 +22,7 @@ ou de **converter o vídeo em GIF animado** (`--gif`).
 
 | Item | Obrigatório? | Observação |
 |---|---|---|
-| Python 3.10+ | Sim | Testado em Python 3.14 |
+| Python 3.10+ | Sim | Testado em Python 3.14 (Compatível com 3.15+) |
 | FFmpeg + ffprobe | Sim | `sudo apt install ffmpeg` (Linux) |
 | Biblioteca Tk do sistema | Só p/ GUI atual | Manjaro/Arch: `sudo pacman -S tk` · Debian/Ubuntu: `sudo apt install python3-tk` |
 | customtkinter | Só p/ GUI atual | `pip install customtkinter` (já incluso no requirements.txt) |
@@ -32,8 +32,10 @@ ou de **converter o vídeo em GIF animado** (`--gif`).
 | pymupdf (ou pdfplumber) | Sim p/ modo `--pdf` | `pip install pymupdf` (já incluso no requirements.txt) |
 | nvidia-cublas-cu12 | Só p/ GPU* | Ver seção [GPU NVIDIA](#gpu-nvidia-cuda) |
 | whisper.cpp | Opcional (motor alternativo) | Binário compilado + modelo GGML |
+| PyInstaller | Só p/ build | `pip install pyinstaller` — gera o binário e o AppDir |
+| appimagetool | Só p/ AppImage | Opcional; sem ele o script deixa o `AppDir/` pronto |
 
-\* Apenas em máquinas com GPU NVIDIA cujo sistema não tenha o CUDA Toolkit 12 instalado.
+\* Apenas em máquinas com GPU NVIDIA cujo sistema não tenha o CUDA Toolkit 12 instalado. Os pacotes `nvidia-*` instalados via pip fornecem as bibliotecas necessárias de forma portátil.
 
 > Sem a Tk instalada, `python main.py` (sem argumentos) avisa com a instrução
 > de instalação exata e encerra — a CLI continua 100% funcional.
@@ -58,14 +60,85 @@ pip install -r requirements-gpu.txt
 > download de modelos** no painel avançado (GUI). Depois do primeiro download,
 > a execução é totalmente offline.
 
+## Build e empacotamento (Release 1.0.0)
+
+O binário Linux é gerado com **PyInstaller** a partir da spec versionada
+`media-para-texto.spec`. O script `scripts/build_linux.sh` limpa builds
+anteriores, executa o PyInstaller, monta o `AppDir/` (com `.desktop`, ícone e
+`AppRun`) e, quando o `appimagetool` está disponível, gera o `.AppImage`.
+
+```bash
+# 1. Dependências de build (uma vez)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install pyinstaller
+
+# 2. Build padrão (onedir — inicialização mais rápida e menor pico de RAM)
+./scripts/build_linux.sh
+
+# 3. Executável único (onefile), se preferir distribuir um só arquivo
+./scripts/build_linux.sh --onefile
+
+# 4. Apenas PyInstaller + AppDir (sem tentar gerar AppImage)
+./scripts/build_linux.sh --no-appimage
+```
+
+Saídas em `dist/`:
+
+| Artefato | Caminho |
+|---|---|
+| Binário standalone | `dist/media-para-texto/media-para-texto` (onedir) ou `dist/media-para-texto` (onefile) |
+| Estrutura AppImage | `dist/AppDir/` (execute com `dist/AppDir/AppRun`) |
+| AppImage | `dist/MediaParaTexto-1.0.0-<arch>.AppImage` (se `appimagetool` existir) |
+| Pacote portátil | `dist/MediaParaTexto-1.0.0-linux-<arch>.tar.gz` (somente onedir) |
+
+Verificação rápida do binário e do AppDir:
+
+```bash
+dist/media-para-texto/media-para-texto --versao   # 1.0.0
+dist/media-para-texto/media-para-texto --help
+dist/AppDir/AppRun --diagnostico
+```
+
+Observações de empacotamento:
+
+- O **FFmpeg/ffprobe** não é embutido: precisa estar instalado no sistema de
+  destino (`sudo apt install ffmpeg`).
+- Os **modelos do Whisper** continuam no cache do usuário (Hugging Face); o
+  binário não infla com pesos e pode rodar 100% offline depois do primeiro
+  download autorizado.
+- As bibliotecas CUDA instaladas via pip (`nvidia-*`) ficam **fora** do pacote
+  (economia de mais de 2 GB). Em GPU, use o CUDA Toolkit do sistema; sem ele, o
+  CTranslate2 executa em CPU.
+- A GUI `--gui2` (Flet) usa o cliente desktop do Flet. O hook do PyInstaller
+  embute automaticamente o cliente presente em `~/.flet/client`; use
+  `FLET_VIEW_PATH` (diretório com o executável `flet`) para forçar um cliente
+  específico. Sem cliente no build, o Flet usa o cache do usuário e pode baixar
+  na primeira execução.
+- Recursos de aplicação são localizados por `media_para_texto/core/recursos.py`,
+  que respeita `sys._MEIPASS` no modo empacotado e a raiz do repositório em
+  desenvolvimento.
+- `tests/`, caches (`__pycache__`, `.pytest_cache`) e artefatos de build ficam
+  de fora do Analysis/spec e são ignorados pelo `.gitignore`.
+
+### appimagetool
+
+O script usa `appimagetool` do `PATH` (ou a variável `APPIMAGETOOL`). Se ele
+não estiver instalado, o `AppDir/` é deixado pronto para empacotamento manual:
+
+```bash
+ARCH=x86_64 appimagetool dist/AppDir dist/MediaParaTexto-1.0.0-x86_64.AppImage
+```
+
 ## Uso
 
 ### Interface gráfica (GUI)
 
 ```bash
-python main.py           # sem argumentos: abre a janela gráfica atual
-python main.py --gui     # flag explícita para a mesma janela
-python main.py --gui2    # abre a nova interface em Flet (migração)
+python -m media_para_texto       # sem argumentos: abre a janela gráfica atual (Recomendado)
+python -m media_para_texto --gui     # flag explícita para a mesma janela
+python -m media_para_texto.gui2    # abre a nova interface em Flet (independente)
 ```
 
 > **Nova interface em Flet (migração):** o pacote `media_para_texto.gui2`
@@ -186,7 +259,7 @@ python main.py --arquivo aula.wav --motor whisper.cpp --modelo ~/modelos/ggml-ba
 # Traduzir a fala para inglês em vez de transcrever no idioma original
 python main.py --arquivo reuniao.mp4 --tarefa traduzir
 
-# Extrair o texto de um PDF para Markdown estruturado
+# Extrair o texto de um PDF para Markdown estruturado (Fluxo Paralelo)
 python main.py --pdf documento.pdf --format md --output-dir ./notas
 
 # Reaproveitar as escolhas de hardware salvas pela interface gráfica
@@ -366,6 +439,7 @@ media_para_texto/
 │   ├── caminhos.py      # Normalização multiplataforma com pathlib
 │   ├── pdf_processor.py # Leitura de PDFs e exportação .txt/.md (--pdf)
 │   ├── memoria.py       # Auditoria de RAM por função/módulo (tracemalloc)
+│   ├── recursos.py      # Recursos/assets em dev e no PyInstaller (_MEIPASS)
 │   └── excecoes.py      # Erros personalizados de execução
 ├── cli/             # Interface de linha de comando (apresentação)
 │   ├── argumentos.py    # Definição das flags (argparse) — onde novas opções nascem

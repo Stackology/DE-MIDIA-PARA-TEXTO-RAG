@@ -4,6 +4,27 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 versionamento [SemVer](https://semver.org/). A versão corrente vive em
 `media_para_texto/versao.py` (fonte única, exibida por `--versao`).
 
+## [1.0.0] - 2026-12-01
+
+### Adicionado
+
+- **Empacotamento Linux (Release 1.0.0)**: spec PyInstaller versionada
+  (`media-para-texto.spec`) e script `scripts/build_linux.sh` para gerar
+  binário standalone (onedir/onefile), `AppDir/` e `.AppImage` quando o
+  `appimagetool` está disponível. O script limpa `build/`/`dist/`, monta o
+  `.desktop`, o ícone e o `AppRun`, e opcionalmente embarca o cliente Flet.
+- **Recursos portáveis** (`media_para_texto/core/recursos.py`): localização de
+  assets via `pathlib` com suporte a `sys._MEIPASS` (PyInstaller) e à raiz do
+  repositório em desenvolvimento. A GUI customtkinter usa o ícone empacotado.
+- Ícone e arquivo `.desktop` em `assets/`, usados pela GUI e pelo AppImage.
+
+### Alterado
+
+- Versão do projeto atualizada para **1.0.0** (`--versao`, metadados e rodapé
+  dos Markdowns).
+- Empacotamento exclui `tests/`, caches, `nvidia-*` (GPU via toolkit do
+  sistema), `flet_web` e recursos de layout do PyMuPDF para conter o tamanho.
+
 ## [Não lançado]
 
 ### Adicionado

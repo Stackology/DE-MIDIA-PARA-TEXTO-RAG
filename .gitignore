@@ -83,6 +83,18 @@ __pycache__/
 *.so
 
 # ---------------------------------------------------------------------------
+# Empacotamento PyInstaller / AppImage (Release Linux)
+# ---------------------------------------------------------------------------
+# Specs geradas automaticamente por ferramentas; a spec oficial do projeto é
+# versionada (media-para-texto.spec).
+*.spec
+!media-para-texto.spec
+*.AppImage
+*.AppImage.zsync
+AppDir/
+*.AppDir/
+
+# ---------------------------------------------------------------------------
 # Testes, tipagem e cobertura
 # ---------------------------------------------------------------------------
 .pytest_cache/

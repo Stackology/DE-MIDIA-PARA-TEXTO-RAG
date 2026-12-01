@@ -40,6 +40,7 @@ import customtkinter as ctk
 
 from media_para_texto.cli.coleta import PASTA_DOWNLOADS
 from media_para_texto.configuracao import ConfiguracaoAvancada
+from media_para_texto.core.recursos import caminho_recurso
 from media_para_texto.download import versao_ytdlp
 from media_para_texto.hardware import AmbienteHardware, detectar_ambiente
 from media_para_texto.preferencias import (
@@ -115,6 +116,24 @@ def _descrever_ambiente(ambiente: AmbienteHardware) -> str:
 class AppConversorMidia(ctk.CTk):
     """Janela principal do Conversor e Transcritor Local de Mídia."""
 
+    def _aplicar_icone(self) -> None:
+        """
+        Aplica o ícone do aplicativo quando o recurso está disponível.
+
+        O ícone é opcional: em ambientes sem Tk gráfico ou quando o asset não
+        foi empacotado, a janela continua abrindo normalmente. A referência ao
+        ``PhotoImage`` é mantida na instância para o Tk não descartá-la.
+        """
+        try:
+            icone = caminho_recurso("assets", "media-para-texto.png")
+            if not icone.is_file():
+                return
+            self._icone = tkinter.PhotoImage(file=str(icone))
+            self.iconphoto(True, self._icone)
+        except (tkinter.TclError, OSError):
+            # Ícone é cosmético: nunca impede o uso da interface.
+            return
+
     def __init__(self) -> None:
         super().__init__()
 
@@ -122,6 +141,7 @@ class AppConversorMidia(ctk.CTk):
         self.title("Conversor e Transcritor Local de Mídia")
         self.geometry("950x650")
         self.minsize(800, 500)
+        self._aplicar_icone()
 
         # Grid principal (linhas e colunas): a área de texto (linha 2) é a
         # única que expande verticalmente.

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Media para Texto
+Name[pt_BR]=Mídia para Texto
+GenericName=Conversor de mídia para texto
+Comment=Transcrição local de vídeos, áudios e PDFs para Markdown e SRT (RAG)
+Comment[pt_BR]=Transcrição local de vídeos, áudios e PDFs para Markdown e SRT (RAG)
+Exec=media-para-texto %F
+Icon=media-para-texto
+Terminal=false
+Categories=AudioVideo;Audio;Video;Utility;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;audio/mpeg;audio/wav;audio/flac;audio/ogg;audio/mp4;application/pdf;
+Keywords=whisper;transcricao;transcription;srt;markdown;rag;ffmpeg;
+StartupNotify=true

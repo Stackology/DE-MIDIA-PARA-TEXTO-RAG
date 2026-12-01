@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="titulo">
+  <title id="titulo">Mídia para Texto</title>
+  <rect width="256" height="256" rx="56" fill="#1f6feb"/>
+  <rect x="48" y="92" width="16" height="72" rx="8" fill="#ffffff"/>
+  <rect x="76" y="64" width="16" height="128" rx="8" fill="#ffffff"/>
+  <rect x="104" y="44" width="16" height="168" rx="8" fill="#ffffff"/>
+  <rect x="132" y="76" width="16" height="104" rx="8" fill="#ffffff"/>
+  <rect x="160" y="100" width="16" height="56" rx="8" fill="#ffffff"/>
+  <path d="M190 112h18v32h-18z" fill="#dbeafe"/>
+  <path d="M208 112l22 16-22 16z" fill="#dbeafe"/>
+</svg>
